@@ -4895,7 +4895,7 @@
       } else {
         bfQNameEl.textContent = 'Slash Rush';
         bfQSubEl.textContent = '20m • 20x2 DMG • 2s Av';
-        bfENameEl.textContent = 'Wind Slash';
+        bfENameEl.textContent = 'Triple Slash';
         bfESubEl.textContent = '50m • 5 DMG/m';
         // Sabel-skills er åpne for testing nå!
         bfSkillE.classList.remove('locked');
@@ -5917,32 +5917,35 @@
       spawnSparks(ragdoll.nodes.chest.pos, impulseDir, 24);
     }
 
-    // --- SABEL SKILL E: Diger Vind-projektail (halvmåne-slash som på bildet, flyr 50m, 5 DMG/m på tilfeldige detaljer!) ---
-    function createCrescentSlashMesh(radius, arcSpan, maxWidth, color, opacity, zOffset = 0, bankAngle = 0.25) {
-      const segs = 28;
+    // --- SABEL SKILL E: Triple Slash (Blox Fruits Saber X-stil! 3 skarpe energibølger fremover, flyr 50m, 5 DMG/m!) ---
+    function createBloxSlashWaveMesh(radius, arcSpan, depthLen, color, opacity) {
+      // Bygger en skarp energibølge som peker FREMOVER (+Z) i fartsretningen (ikke flat måne!)
+      const segs = 24;
       const positions = [];
       const indices = [];
       for (let i = 0; i <= segs; i++) {
         const u = i / segs;
         const ang = (u - 0.5) * arcSpan;
-        // Asymmetrisk halvmåne: sylspiss i begge ender, bred og skarp i midten
-        const env = Math.pow(Math.sin(u * Math.PI), 0.72);
-        const w = maxWidth * env;
-        const rMid = radius + Math.sin(u * Math.PI) * 0.28;
-        const rOut = rMid + w * 0.45;
-        const rIn  = rMid - w * 0.55;
+        const env = Math.pow(Math.sin(u * Math.PI), 0.65);
+        // Kurvet bue i X, med skarp spiss fremover i +Z og lang hale bakover i -Z
+        const x = Math.sin(ang) * radius;
+        const zLead = Math.cos(ang) * radius * 0.55;
+        const zTrail = zLead - depthLen * env;
 
-        const ca = Math.cos(ang), sa = Math.sin(ang);
-        const zTilt = Math.sin(bankAngle) * w * 0.5;
-
-        // Ytre skarp egg (foran), indre kant (bak)
+        // Tynn skarp egg øverst/nederst langs buen
         positions.push(
-          ca * rOut, sa * rOut, zOffset + zTilt,
-          ca * rIn,  sa * rIn,  zOffset - zTilt
+          x,  0.03 * env, zLead,
+          x, -0.03 * env, zLead,
+          x,  0.10 * env, zTrail,
+          x, -0.10 * env, zTrail
         );
         if (i < segs) {
-          const b = i * 2;
-          indices.push(b, b + 2, b + 3, b, b + 3, b + 1);
+          const b = i * 4;
+          const n = (i + 1) * 4;
+          // Topp, bunn og bakkant
+          indices.push(b, n, n + 2, b, n + 2, b + 2);
+          indices.push(b + 1, b + 3, n + 3, b + 1, n + 3, n + 1);
+          indices.push(b + 2, n + 2, n + 3, b + 2, n + 3, b + 3);
         }
       }
       const geo = new THREE.BufferGeometry();
@@ -5954,26 +5957,30 @@
         side: THREE.DoubleSide,
         transparent: opacity < 1.0,
         opacity,
-        depthWrite: opacity >= 1.0
+        depthWrite: false
       });
       return new THREE.Mesh(geo, mat);
     }
 
     const windProjGroup = new THREE.Group();
-    const windSlashPivot = new THREE.Group();
-    // Skråstilt ~25 grader som et ekte diagonalt sverd-hugg (ingen sirkel!)
-    windSlashPivot.rotation.z = -0.44;
-    windProjGroup.add(windSlashPivot);
+    const tripleSlashConfigs = [
+      { rz: -0.42, zOff:  0.45, scale: 1.08 },
+      { rz:  0.38, zOff: -0.15, scale: 1.00 },
+      { rz:  0.04, zOff: -0.75, scale: 0.94 }
+    ];
+    for (const cfg of tripleSlashConfigs) {
+      const waveGrp = new THREE.Group();
+      waveGrp.rotation.z = cfg.rz;
+      waveGrp.position.z = cfg.zOff;
+      waveGrp.scale.setScalar(cfg.scale);
 
-    // Mørk kant-kontur + kritthvit kjerne + tynne vind-striper bak
-    const windInkOutline = createCrescentSlashMesh(2.05, Math.PI * 0.96, 0.72, 0x090d16, 0.92, -0.05, 0.28);
-    windSlashPivot.add(windInkOutline);
-    const windWhiteCore = createCrescentSlashMesh(2.05, Math.PI * 0.92, 0.52, 0xffffff, 1.0, 0.02, 0.28);
-    windSlashPivot.add(windWhiteCore);
-    const windStreak1 = createCrescentSlashMesh(1.75, Math.PI * 0.85, 0.22, 0xbae6fd, 0.72, -0.34, 0.22);
-    windSlashPivot.add(windStreak1);
-    const windStreak2 = createCrescentSlashMesh(2.32, Math.PI * 0.78, 0.16, 0x38bdf8, 0.55, -0.52, 0.20);
-    windSlashPivot.add(windStreak2);
+      // Ytre lysende cyan-blå energi + hvit kjerne (ekte Blox Fruits Saber Triple Slash!)
+      waveGrp.add(createBloxSlashWaveMesh(2.05, Math.PI * 0.86, 1.55, 0x0ea5e9, 0.48));
+      waveGrp.add(createBloxSlashWaveMesh(1.98, Math.PI * 0.80, 1.05, 0x7dd3fc, 0.78));
+      waveGrp.add(createBloxSlashWaveMesh(1.92, Math.PI * 0.72, 0.55, 0xffffff, 0.96));
+
+      windProjGroup.add(waveGrp);
+    }
 
     windProjGroup.visible = false;
     scene.add(windProjGroup);
@@ -6059,7 +6066,6 @@
 
       windProjGroup.position.copy(windProjState.pos);
       windProjGroup.lookAt(windProjState.pos.clone().add(windProjState.dir));
-      windSlashPivot.rotation.z = -0.44 + Math.sin(performance.now() * 0.018) * 0.08;
 
       // Sjekk treff på Terminatoren hvis han ikke allerede flyr med projektilet
       if (!windProjState.carryingTerminator && activeTerm) {
