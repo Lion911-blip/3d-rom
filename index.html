@@ -4854,6 +4854,7 @@
     const MASTERY_MAX = 600;
     const MASTERY_KILL_XP = 25;
     const CHEST_SLAM_UNLOCK_MASTERY = 20;
+    const WIND_SLASH_UNLOCK_MASTERY = 20;
 
     const masteryState = {
       hands: { level: 0, xp: 0 },
@@ -4897,8 +4898,7 @@
         bfQSubEl.textContent = '20m • 20x2 DMG • 2s Av';
         bfENameEl.textContent = 'Wind Slash';
         bfESubEl.textContent = '50m • 5 DMG/m';
-        // Sabel-skills er åpne for testing nå!
-        bfSkillE.classList.remove('locked');
+        bfSkillE.classList.toggle('locked', masteryState.saber.level < WIND_SLASH_UNLOCK_MASTERY);
       }
     }
 
@@ -4932,6 +4932,9 @@
 
       if (weaponKey === 'hands' && prevLevel < CHEST_SLAM_UNLOCK_MASTERY && m.level >= CHEST_SLAM_UNLOCK_MASTERY) {
         showToast('NY SKILL LÅST OPP! E – Chest Slam (Hender Mastery 20)!', 4.2);
+        playLevelUpSound();
+      } else if (weaponKey === 'saber' && prevLevel < WIND_SLASH_UNLOCK_MASTERY && m.level >= WIND_SLASH_UNLOCK_MASTERY) {
+        showToast('NY SKILL LÅST OPP! E – Wind Slash (Sabel Mastery 20)!', 4.2);
         playLevelUpSound();
       } else if (leveledUp) {
         const prefix = questJustCompleted ? 'OPPDRAG FULLFØRT! +250$ • ' : '';
@@ -5561,7 +5564,9 @@
         slamState.readyFlashTimer = Math.max(0, slamState.readyFlashTimer - dt);
       }
       const isHands = (weaponState.equippedSlot === 1);
-      const isLockedSkill = isHands && (masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY);
+      const isLockedSkill = isHands
+        ? (masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY)
+        : (masteryState.saber.level < WIND_SLASH_UNLOCK_MASTERY);
       bfSkillE.classList.toggle('locked', isLockedSkill);
 
       const activeECd = isHands ? slamState.cooldown : windProjState.cooldown;
@@ -5995,6 +6000,10 @@
 
     function triggerSaberWindSlash() {
       if (weaponState.equippedSlot !== 2) return;
+      if (masteryState.saber.level < WIND_SLASH_UNLOCK_MASTERY) {
+        showToast(`Wind Slash (E) krever Sabel Mastery ${WIND_SLASH_UNLOCK_MASTERY}! (Du har Mas. ${masteryState.saber.level})`, 2.2);
+        return;
+      }
       if (chokeGrab.active || windProjState.active || windProjState.cooldown > 0) return;
 
       camera.getWorldDirection(windProjState.dir);
