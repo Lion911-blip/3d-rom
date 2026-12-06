@@ -961,15 +961,15 @@
     <div id="bf-skill-bar">
       <div class="bf-skill" id="bf-skill-q">
         <div class="bf-key">Q</div>
-        <div class="bf-name">Dash Smash</div>
-        <div class="bf-sub">10m • 10x10 DMG</div>
+        <div class="bf-name" id="bf-q-name">Dash Smash</div>
+        <div class="bf-sub" id="bf-q-sub">10m • 10x10 DMG</div>
         <div class="bf-cd-fill" id="bf-q-cd-fill"></div>
         <div class="bf-cd-text" id="bf-q-cd-text">15.0</div>
       </div>
       <div class="bf-skill locked" id="bf-skill-e">
         <div class="bf-key">E</div>
-        <div class="bf-name">Chest Slam</div>
-        <div class="bf-sub">1m • 5 DMG Alle</div>
+        <div class="bf-name" id="bf-e-name">Chest Slam</div>
+        <div class="bf-sub" id="bf-e-sub">1m • 5 DMG Alle</div>
         <div class="bf-cd-fill" id="bf-e-cd-fill"></div>
         <div class="bf-cd-text" id="bf-e-cd-text">8.0</div>
         <div class="bf-lock-overlay" id="bf-e-lock-overlay">
@@ -4840,9 +4840,13 @@
     const bfMasteryXpTextEl = document.getElementById('bf-mastery-xp-text');
     const bfSkillBar = document.getElementById('bf-skill-bar');
     const bfSkillQ = document.getElementById('bf-skill-q');
+    const bfQNameEl = document.getElementById('bf-q-name');
+    const bfQSubEl = document.getElementById('bf-q-sub');
     const bfQCdFill = document.getElementById('bf-q-cd-fill');
     const bfQCdText = document.getElementById('bf-q-cd-text');
     const bfSkillE = document.getElementById('bf-skill-e');
+    const bfENameEl = document.getElementById('bf-e-name');
+    const bfESubEl = document.getElementById('bf-e-sub');
     const bfECdFill = document.getElementById('bf-e-cd-fill');
     const bfECdText = document.getElementById('bf-e-cd-text');
 
@@ -4880,10 +4884,22 @@
         bfMasteryXpTextEl.textContent = `${m.xp} / ${needed} XP`;
       }
 
-      // Skjul Hender-skils (Q og E) når Sabel er valgt!
-      bfSkillBar.style.display = isHands ? 'flex' : 'none';
-      // Chest Slam (E) er låst til Hender Mastery 20!
-      bfSkillE.classList.toggle('locked', masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY);
+      // Vis våpen-spesifikke skills i Blox Fruits-baren (både Hender og Sabel!)
+      bfSkillBar.style.display = 'flex';
+      if (isHands) {
+        bfQNameEl.textContent = 'Dash Smash';
+        bfQSubEl.textContent = '10m • 10x10 DMG';
+        bfENameEl.textContent = 'Chest Slam';
+        bfESubEl.textContent = '1m • 5 DMG Alle';
+        bfSkillE.classList.toggle('locked', masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY);
+      } else {
+        bfQNameEl.textContent = 'Slash Rush';
+        bfQSubEl.textContent = '20m • 20x2 DMG • 2s Av';
+        bfENameEl.textContent = 'Wind Slash';
+        bfESubEl.textContent = '50m • 1 DMG/m';
+        // Sabel-skills er åpne for testing nå!
+        bfSkillE.classList.remove('locked');
+      }
     }
 
     function awardMasteryXp(weaponKey, amount = MASTERY_KILL_XP, questJustCompleted = false) {
@@ -5544,16 +5560,22 @@
       if (slamState.readyFlashTimer > 0) {
         slamState.readyFlashTimer = Math.max(0, slamState.readyFlashTimer - dt);
       }
-      const isLockedSkill = masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY;
+      const isHands = (weaponState.equippedSlot === 1);
+      const isLockedSkill = isHands && (masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY);
       bfSkillE.classList.toggle('locked', isLockedSkill);
-      const onCd = !isLockedSkill && slamState.cooldown > 0;
+
+      const activeECd = isHands ? slamState.cooldown : windProjState.cooldown;
+      const activeEMaxCd = isHands ? slamState.maxCooldown : windProjState.maxCooldown;
+      const activeEReadyFlash = isHands ? slamState.readyFlashTimer : windProjState.readyFlashTimer;
+
+      const onCd = !isLockedSkill && activeECd > 0;
       bfSkillE.classList.toggle('on-cd', onCd);
-      bfSkillE.classList.toggle('ready-flash', !isLockedSkill && !onCd && slamState.readyFlashTimer > 0);
+      bfSkillE.classList.toggle('ready-flash', !isLockedSkill && !onCd && activeEReadyFlash > 0);
       if (onCd) {
-        bfECdFill.style.height = ((slamState.cooldown / slamState.maxCooldown) * 100).toFixed(1) + '%';
-        bfECdText.textContent = slamState.cooldown >= 10
-          ? Math.ceil(slamState.cooldown).toString()
-          : slamState.cooldown.toFixed(1);
+        bfECdFill.style.height = ((activeECd / activeEMaxCd) * 100).toFixed(1) + '%';
+        bfECdText.textContent = activeECd >= 10
+          ? Math.ceil(activeECd).toString()
+          : activeECd.toFixed(1);
       } else {
         bfECdFill.style.height = '0%';
       }
@@ -5757,18 +5779,325 @@
         dashState.readyFlashTimer = Math.max(0, dashState.readyFlashTimer - dt);
       }
 
-      const onCd = dashState.cooldown > 0;
+      const wasSaberQCd = saberRushState.cooldown > 0;
+      if (saberRushState.cooldown > 0) {
+        saberRushState.cooldown = Math.max(0, saberRushState.cooldown - dt);
+        if (saberRushState.cooldown === 0 && wasSaberQCd) {
+          saberRushState.readyFlashTimer = 0.45;
+        }
+      }
+      if (saberRushState.readyFlashTimer > 0) {
+        saberRushState.readyFlashTimer = Math.max(0, saberRushState.readyFlashTimer - dt);
+      }
+
+      const wasSaberECd = windProjState.cooldown > 0;
+      if (windProjState.cooldown > 0) {
+        windProjState.cooldown = Math.max(0, windProjState.cooldown - dt);
+        if (windProjState.cooldown === 0 && wasSaberECd) {
+          windProjState.readyFlashTimer = 0.45;
+        }
+      }
+      if (windProjState.readyFlashTimer > 0) {
+        windProjState.readyFlashTimer = Math.max(0, windProjState.readyFlashTimer - dt);
+      }
+
+      const isHands = (weaponState.equippedSlot === 1);
+      const qCd = isHands ? dashState.cooldown : saberRushState.cooldown;
+      const qMaxCd = isHands ? dashState.maxCooldown : saberRushState.maxCooldown;
+      const qFlash = isHands ? dashState.readyFlashTimer : saberRushState.readyFlashTimer;
+
+      const onCd = qCd > 0;
       bfSkillQ.classList.toggle('on-cd', onCd);
-      bfSkillQ.classList.toggle('ready-flash', !onCd && dashState.readyFlashTimer > 0);
+      bfSkillQ.classList.toggle('ready-flash', !onCd && qFlash > 0);
 
       if (onCd) {
-        const pct = (dashState.cooldown / dashState.maxCooldown) * 100;
+        const pct = (qCd / qMaxCd) * 100;
         bfQCdFill.style.height = pct.toFixed(1) + '%';
-        bfQCdText.textContent = dashState.cooldown >= 10
-          ? Math.ceil(dashState.cooldown).toString()
-          : dashState.cooldown.toFixed(1);
+        bfQCdText.textContent = qCd >= 10
+          ? Math.ceil(qCd).toString()
+          : qCd.toFixed(1);
       } else {
         bfQCdFill.style.height = '0%';
+      }
+    }
+
+    // --- SABEL SKILL Q: Slash Rush (20m frem, 2 DMG x 20 tilfeldige detaljer, skrur av Terminator i 2s, 15s cooldown) ---
+    const saberRushState = {
+      active: false,
+      distLeft: 0,
+      speed: 58.0,
+      dir: new THREE.Vector3(),
+      hitTerminator: false,
+      cooldown: 0,
+      maxCooldown: 15.0,
+      readyFlashTimer: 0
+    };
+
+    function triggerSaberSlashRush() {
+      if (weaponState.equippedSlot !== 2) return;
+      if (chokeGrab.active || saberRushState.active || saberRushState.cooldown > 0) return;
+      camera.getWorldDirection(saberRushState.dir);
+      saberRushState.dir.normalize();
+      saberRushState.active = true;
+      saberRushState.distLeft = 20.0;
+      saberRushState.hitTerminator = false;
+      saberRushState.cooldown = saberRushState.maxCooldown;
+
+      weaponState.slashActive = true;
+      weaponState.slashTime = 0.06;
+      weaponState.slashHitChecked = true;
+      weaponState.slashDir = -weaponState.slashDir;
+      playSwordSlashSound();
+      playDashSound();
+    }
+
+    function applySaberSlashRushHit() {
+      saberRushState.hitTerminator = true;
+      saberRushState.active = false;
+      saberRushState.distLeft = 0;
+
+      player.vel.x *= 0.25;
+      player.vel.z *= 0.25;
+      player.vel.y = Math.max(player.vel.y, 2.2);
+
+      // Skru av Terminatoren i 2 sekunder og sett i ragdoll!
+      ragdoll.state = 'ragdoll';
+      ragdoll.ragdollTimer = 0;
+      terminatorAI.aggro = true;
+      terminatorAI.attackType = null;
+      terminatorAI.stunTimer = Math.max(terminatorAI.stunTimer, 2.0);
+      eyeMat.emissiveIntensity = 0.0;
+      eyeMat.color.setHex(0x2a0808);
+      if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
+
+      punchState.camKick = 0.14;
+      playSwordSlashSound();
+      playShutdownSound();
+
+      // 2 DMG 20 ganger på tilfeldige uknuste detaljer (utenom energikjernen)
+      const candidates = destructibleParts.filter(p => !p.broken && p.zone !== 'core');
+      const impulseDir = saberRushState.dir.clone();
+      impulseDir.y = Math.max(impulseDir.y, 0.25);
+      impulseDir.normalize();
+
+      const partPos = new THREE.Vector3();
+      let anyBroke = false;
+      for (let i = 0; i < 20; i++) {
+        const alive = candidates.filter(p => !p.broken);
+        if (alive.length === 0) break;
+        const p = alive[Math.floor(Math.random() * alive.length)];
+        p.hp -= 2;
+        p.obj.getWorldPosition(partPos);
+        if (p.hp <= 0) {
+          p.broken = true;
+          p.obj.visible = false;
+          spawnDebris(p.obj, impulseDir);
+          anyBroke = true;
+        } else {
+          spawnSparks(partPos, impulseDir, 3);
+        }
+      }
+
+      if (anyBroke) {
+        detachDisconnectedParts(impulseDir);
+        playMetalBreakSound();
+        if (terminatorEyeGlow) {
+          terminatorEyeGlow.intensity = 0.0;
+        }
+      }
+
+      const stepDt = Math.max(0.004, Math.min(0.033, currentFrameDt));
+      for (const name of NODE_NAMES) {
+        const node = ragdoll.nodes[name];
+        const randBoost = 0.8 + Math.random() * 0.4;
+        node.prev.x -= impulseDir.x * 16.0 * randBoost * stepDt;
+        node.prev.y -= impulseDir.y * 16.0 * randBoost * stepDt;
+        node.prev.z -= impulseDir.z * 16.0 * randBoost * stepDt;
+      }
+      spawnSparks(ragdoll.nodes.chest.pos, impulseDir, 24);
+    }
+
+    // --- SABEL SKILL E: Diger Vind-projektail (flyr 50m, bærer Terminatoren og gir 1 DMG per meter på tilfeldige detaljer til vegg/50m!) ---
+    const windProjGroup = new THREE.Group();
+    const windBladeMat = new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.86
+    });
+    const windOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.55
+    });
+    const windArcMain = new THREE.Mesh(new THREE.RingGeometry(1.15, 2.35, 28, 1, -1.05, 2.1), windBladeMat);
+    windArcMain.rotation.z = Math.PI / 2;
+    windProjGroup.add(windArcMain);
+    const windArcInner = new THREE.Mesh(new THREE.RingGeometry(0.55, 1.35, 24, 1, -0.9, 1.8), windOuterMat);
+    windArcInner.rotation.z = Math.PI / 2;
+    windArcInner.position.z = -0.25;
+    windProjGroup.add(windArcInner);
+    const windAuraRing = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.11, 8, 28), windOuterMat);
+    windProjGroup.add(windAuraRing);
+    windProjGroup.visible = false;
+    scene.add(windProjGroup);
+
+    const windProjState = {
+      active: false,
+      pos: new THREE.Vector3(),
+      dir: new THREE.Vector3(),
+      speed: 36.0,
+      distTraveled: 0,
+      maxDist: 50.0,
+      meterAccum: 0,
+      carryingTerminator: false,
+      carryOffsets: {},
+      cooldown: 0,
+      maxCooldown: 8.0,
+      readyFlashTimer: 0
+    };
+    for (const name of NODE_NAMES) {
+      windProjState.carryOffsets[name] = new THREE.Vector3();
+    }
+
+    function triggerSaberWindSlash() {
+      if (weaponState.equippedSlot !== 2) return;
+      if (chokeGrab.active || windProjState.active || windProjState.cooldown > 0) return;
+
+      camera.getWorldDirection(windProjState.dir);
+      windProjState.dir.normalize();
+      windProjState.pos.copy(camera.position).addScaledVector(windProjState.dir, 1.6);
+      windProjState.distTraveled = 0;
+      windProjState.meterAccum = 0;
+      windProjState.carryingTerminator = false;
+      windProjState.active = true;
+      windProjState.cooldown = windProjState.maxCooldown;
+
+      windProjGroup.position.copy(windProjState.pos);
+      windProjGroup.lookAt(windProjState.pos.clone().add(windProjState.dir));
+      windProjGroup.visible = true;
+
+      weaponState.slashActive = true;
+      weaponState.slashTime = 0.04;
+      weaponState.slashHitChecked = true;
+      weaponState.slashDir = 1;
+      playSwordSlashSound();
+      playDashSmashSound();
+    }
+
+    function checkWindProjWallHit(p) {
+      if (p.y <= 0.25) return true;
+      if (Math.abs(p.x) >= HALF_W - 0.8 || Math.abs(p.z) >= HALF_D - 0.8) return true;
+      for (const c of solidColliders) {
+        if (p.y > c.maxY + 0.4) continue;
+        if (c.type === 'box') {
+          if (p.x >= c.minX - 0.8 && p.x <= c.maxX + 0.8 && p.z >= c.minZ - 0.8 && p.z <= c.maxZ + 0.8) {
+            return true;
+          }
+        } else {
+          if (Math.hypot(p.x - c.x, p.z - c.z) <= c.r + 0.8) return true;
+        }
+      }
+      return false;
+    }
+
+    function endWindProjectile(crashedWall) {
+      windProjState.active = false;
+      windProjGroup.visible = false;
+      spawnSparks(windProjState.pos, windProjState.dir, 26);
+      spawnShockwave(windProjState.pos.x, windProjState.pos.z);
+      if (crashedWall) playMetalHitSound();
+      if (windProjState.carryingTerminator) {
+        windProjState.carryingTerminator = false;
+        ragdoll.state = 'ragdoll';
+        ragdoll.ragdollTimer = 0;
+      }
+    }
+
+    function updateWindProjectile(dt) {
+      if (!windProjState.active) return;
+
+      const step = Math.min(windProjState.maxDist - windProjState.distTraveled, windProjState.speed * dt);
+      windProjState.pos.addScaledVector(windProjState.dir, step);
+      windProjState.distTraveled += step;
+
+      windProjGroup.position.copy(windProjState.pos);
+      windProjGroup.lookAt(windProjState.pos.clone().add(windProjState.dir));
+      windAuraRing.rotation.z += dt * 14.0;
+      windArcMain.rotation.x = Math.sin(performance.now() * 0.025) * 0.25;
+
+      // Sjekk treff på Terminatoren hvis han ikke allerede flyr med projektilet
+      if (!windProjState.carryingTerminator && activeTerm) {
+        let hit = false;
+        for (const name of NODE_NAMES) {
+          if (windProjState.pos.distanceTo(ragdoll.nodes[name].pos) <= 2.5 + ragdoll.nodes[name].radius) {
+            hit = true;
+            break;
+          }
+        }
+        if (!hit && ragdoll.state === 'standing') {
+          const dFlat = Math.hypot(windProjState.pos.x - ragdoll.basePos.x, windProjState.pos.z - ragdoll.basePos.z);
+          if (dFlat <= 2.8 && windProjState.pos.y <= 5.5) hit = true;
+        }
+        if (hit) {
+          windProjState.carryingTerminator = true;
+          ragdoll.state = 'ragdoll';
+          ragdoll.ragdollTimer = 0;
+          terminatorAI.aggro = true;
+          terminatorAI.attackType = null;
+          releaseGrab();
+          playMetalHitSound();
+          const chestPos = ragdoll.nodes.chest.pos.clone();
+          for (const name of NODE_NAMES) {
+            windProjState.carryOffsets[name].subVectors(ragdoll.nodes[name].pos, chestPos);
+          }
+        }
+      }
+
+      // Hvis Terminatoren flyr med projektilet: flytt ham + gi 1 DMG per meter på tilfeldige detaljer!
+      if (windProjState.carryingTerminator) {
+        const carryCenter = windProjState.pos.clone().addScaledVector(windProjState.dir, 0.55);
+        for (const name of NODE_NAMES) {
+          const node = ragdoll.nodes[name];
+          node.pos.copy(carryCenter).add(windProjState.carryOffsets[name]);
+          if (node.pos.y < node.radius + 0.15) node.pos.y = node.radius + 0.15;
+          node.prev.copy(node.pos);
+        }
+        syncTerminatorMeshes();
+
+        windProjState.meterAccum += step;
+        const partPos = new THREE.Vector3();
+        let anyBroke = false;
+        while (windProjState.meterAccum >= 1.0) {
+          windProjState.meterAccum -= 1.0;
+          const alive = destructibleParts.filter(p => !p.broken && p.zone !== 'core');
+          if (alive.length > 0) {
+            const p = alive[Math.floor(Math.random() * alive.length)];
+            p.hp -= 1;
+            p.obj.getWorldPosition(partPos);
+            if (p.hp <= 0) {
+              p.broken = true;
+              p.obj.visible = false;
+              spawnDebris(p.obj, windProjState.dir);
+              anyBroke = true;
+            } else {
+              spawnSparks(partPos, windProjState.dir, 2);
+            }
+          }
+        }
+        if (anyBroke) {
+          detachDisconnectedParts(windProjState.dir);
+          playMetalBreakSound();
+          if (terminatorEyeGlow) {
+            terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
+          }
+        }
+      }
+
+      const crashed = checkWindProjWallHit(windProjState.pos);
+      if (crashed || windProjState.distTraveled >= windProjState.maxDist) {
+        endWindProjectile(crashed);
       }
     }
 
@@ -6009,6 +6338,11 @@
       comboState.timer = 0;
       dashState.cooldown = 0;
       slamState.cooldown = 0;
+      saberRushState.cooldown = 0;
+      saberRushState.active = false;
+      windProjState.cooldown = 0;
+      windProjState.active = false;
+      windProjGroup.visible = false;
 
       player.pos.set(0, 0, 14);
       player.vel.set(0, 0, 0);
@@ -6168,10 +6502,12 @@
         triggerNormalDash();
       }
       if (e.code === 'KeyQ' && isLocked) {
-        triggerDashSmash();
+        if (weaponState.equippedSlot === 2) triggerSaberSlashRush();
+        else triggerDashSmash();
       }
       if (e.code === 'KeyE' && isLocked) {
-        triggerChestSlam();
+        if (weaponState.equippedSlot === 2) triggerSaberWindSlash();
+        else triggerChestSlam();
       }
       if (e.code === 'KeyF' && isLocked) {
         handleQuestKeyF();
@@ -6473,6 +6809,38 @@
         if (dashState.distLeft <= 0) {
           dashState.active = false;
         }
+      } else if (saberRushState.active) {
+        // Sabel Q (Slash Rush): flytt spilleren raskt 20 meter mot siktet!
+        const step = Math.min(saberRushState.distLeft, saberRushState.speed * dt);
+        player.pos.x += saberRushState.dir.x * step;
+        player.pos.y += saberRushState.dir.y * step;
+        player.pos.z += saberRushState.dir.z * step;
+        player.vel.set(saberRushState.dir.x * 9, Math.max(0, saberRushState.dir.y * 6), saberRushState.dir.z * 9);
+        saberRushState.distLeft -= step;
+        if (player.pos.y > 0.05) player.onGround = false;
+
+        if (!saberRushState.hitTerminator) {
+          const playerCenter = new THREE.Vector3(player.pos.x, player.pos.y + 1.15, player.pos.z);
+          let hit = false;
+          for (const name of NODE_NAMES) {
+            const node = ragdoll.nodes[name];
+            if (playerCenter.distanceTo(node.pos) <= 1.65 + node.radius) {
+              hit = true;
+              break;
+            }
+          }
+          if (!hit && ragdoll.state === 'standing') {
+            const dStand = Math.hypot(player.pos.x - ragdoll.basePos.x, player.pos.z - ragdoll.basePos.z);
+            if (dStand <= 2.25 && player.pos.y < 5.2) hit = true;
+          }
+          if (hit) {
+            applySaberSlashRushHit();
+          }
+        }
+
+        if (saberRushState.distLeft <= 0) {
+          saberRushState.active = false;
+        }
       } else if (normalDash.active) {
         // Vanlig rask dash (ca. 6,5 meter i WASD-retningen eller rett frem)
         normalDash.time += dt;
@@ -6608,7 +6976,7 @@
         player.bobTime = 0;
       }
 
-      const desiredFov = (dashState.active || normalDash.active) ? 94 : (isRunning ? RUN_FOV : BASE_FOV);
+      const desiredFov = (dashState.active || saberRushState.active || normalDash.active) ? 94 : (isRunning ? RUN_FOV : BASE_FOV);
       if (Math.abs(camera.fov - desiredFov) > 0.05) {
         camera.fov += (desiredFov - camera.fov) * Math.min(1, dt * 8);
         camera.updateProjectionMatrix();
@@ -6655,6 +7023,7 @@
           updateTerminatorPhysics(dt);
         }
         updateChestSlam(dt);
+        updateWindProjectile(dt);
         updateDebrisAndSparks(dt);
         updateShockwaves(dt);
         updateComboTimer(dt);
