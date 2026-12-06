@@ -5148,6 +5148,11 @@
         }
         swordDialogEl.style.display = 'block';
       } else if (distToJungleQuest <= 5.2 && !questState.active) {
+        if (questState.level < STARTER_QUEST_MAX_LEVEL) {
+          showToast(`Du må være minst Level ${STARTER_QUEST_MAX_LEVEL} for Jungel-oppdraget! (Du er Level ${questState.level})`, 3.2);
+          playPlayerHurtSound();
+          return;
+        }
         questState.dialogOpen = true;
         questState.dialogType = 'jungle';
         questDialogMsgEl.textContent = '«Jungel-Terminatoren har 100 HP tre-armor på bryst, hender og føtter, og slår for 4 DMG! Beseir ham!»';
@@ -5186,7 +5191,9 @@
           questInteractEl.textContent = '[F] Snakk med Sverd-selger (Sabel – 1000$)';
           questInteractEl.style.display = 'block';
         } else if (distToJungleQuest <= 5.2 && !questState.active) {
-          questInteractEl.textContent = '[F] Snakk med Jungel Quest Giver (500$)';
+          questInteractEl.textContent = questState.level < STARTER_QUEST_MAX_LEVEL
+            ? `[Krever Level ${STARTER_QUEST_MAX_LEVEL}] Jungel Quest Giver`
+            : '[F] Snakk med Jungel Quest Giver (500$)';
           questInteractEl.style.display = 'block';
         } else if (distToQuest <= 5.2 && !questState.active) {
           questInteractEl.textContent = '[F] Snakk med Quest Giver';
