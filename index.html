@@ -1587,62 +1587,6 @@
     }
     buildSwordDealerNPC();
 
-    // --- JUNGEL QUEST GIVER NPC (på Jungel-øya, gir 500$ per oppdrag!) ---
-    const JUNGLE_QUEST_GIVER_POS = new THREE.Vector3(jx - 26, 0, jz + 54);
-    let jungleQuestMarkerGroup = null;
-
-    function buildJungleQuestGiverNPC() {
-      const npc = new THREE.Group();
-      npc.position.copy(JUNGLE_QUEST_GIVER_POS);
-      npc.rotation.y = Math.atan2((jx + 18) - JUNGLE_QUEST_GIVER_POS.x, (jz + 54) - JUNGLE_QUEST_GIVER_POS.z);
-
-      const skinM   = new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.7 });
-      const coatM   = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
-      const pantsM  = new THREE.MeshStandardMaterial({ color: 0x3f2e1d, roughness: 0.85 });
-      const hatM    = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.78 });
-      const goldQ   = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.9, roughness: 0.25 });
-
-      for (const sx of [-0.18, 0.18]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.9, 0.28), pantsM);
-        leg.position.set(sx, 0.45, 0);
-        npc.add(leg);
-      }
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.92, 0.40), coatM);
-      body.position.set(0, 1.36, 0);
-      npc.add(body);
-      for (const sx of [-0.50, 0.50]) {
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.82, 0.26), coatM);
-        arm.position.set(sx, 1.34, 0);
-        npc.add(arm);
-      }
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), skinM);
-      head.position.set(0, 2.08, 0);
-      npc.add(head);
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.58, 0.10, 12), hatM);
-      brim.position.set(0, 2.34, 0);
-      npc.add(brim);
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.36, 0.36, 10), hatM);
-      crown.position.set(0, 2.55, 0);
-      npc.add(crown);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.37, 0.08, 10), goldQ);
-      band.position.set(0, 2.41, 0);
-      npc.add(band);
-
-      jungleQuestMarkerGroup = new THREE.Group();
-      jungleQuestMarkerGroup.position.set(0, 3.35, 0);
-      const exBar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.18), goldQ);
-      exBar.position.y = 0.24;
-      jungleQuestMarkerGroup.add(exBar);
-      const exDot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), goldQ);
-      exDot.position.y = -0.24;
-      jungleQuestMarkerGroup.add(exDot);
-      npc.add(jungleQuestMarkerGroup);
-
-      scene.add(npc);
-      addCylCollider(JUNGLE_QUEST_GIVER_POS.x, JUNGLE_QUEST_GIVER_POS.z, 0.75, 2.8);
-    }
-    buildJungleQuestGiverNPC();
-
     // Kasser, bål og kanoner rundt landsbyen
     addCrateCluster(starterIsland, -34, -2, 0, 0);
     addCrateCluster(starterIsland,  34, -4, 0, 0);
@@ -1706,6 +1650,62 @@
     const jx = Math.sin(Math.PI / 3) * ISLAND_RING_DIST;
     const jz = -Math.cos(Math.PI / 3) * ISLAND_RING_DIST;
     const jungleIsl = createSeaIsland(jx, jz, OUTER_RADIUS, jungleMat, rockMat);
+
+    // --- JUNGEL QUEST GIVER NPC (på Jungel-øya, gir 500$ per oppdrag!) ---
+    const JUNGLE_QUEST_GIVER_POS = new THREE.Vector3(jx - 26, 0, jz + 54);
+    let jungleQuestMarkerGroup = null;
+
+    function buildJungleQuestGiverNPC() {
+      const npc = new THREE.Group();
+      npc.position.copy(JUNGLE_QUEST_GIVER_POS);
+      npc.rotation.y = Math.atan2((jx + 18) - JUNGLE_QUEST_GIVER_POS.x, (jz + 54) - JUNGLE_QUEST_GIVER_POS.z);
+
+      const skinM   = new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.7 });
+      const coatM   = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+      const pantsM  = new THREE.MeshStandardMaterial({ color: 0x3f2e1d, roughness: 0.85 });
+      const hatM    = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.78 });
+      const goldQ   = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.9, roughness: 0.25 });
+
+      for (const sx of [-0.18, 0.18]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.9, 0.28), pantsM);
+        leg.position.set(sx, 0.45, 0);
+        npc.add(leg);
+      }
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.92, 0.40), coatM);
+      body.position.set(0, 1.36, 0);
+      npc.add(body);
+      for (const sx of [-0.50, 0.50]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.82, 0.26), coatM);
+        arm.position.set(sx, 1.34, 0);
+        npc.add(arm);
+      }
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), skinM);
+      head.position.set(0, 2.08, 0);
+      npc.add(head);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.58, 0.10, 12), hatM);
+      brim.position.set(0, 2.34, 0);
+      npc.add(brim);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.36, 0.36, 10), hatM);
+      crown.position.set(0, 2.55, 0);
+      npc.add(crown);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.37, 0.08, 10), goldQ);
+      band.position.set(0, 2.41, 0);
+      npc.add(band);
+
+      jungleQuestMarkerGroup = new THREE.Group();
+      jungleQuestMarkerGroup.position.set(0, 3.35, 0);
+      const exBar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.18), goldQ);
+      exBar.position.y = 0.24;
+      jungleQuestMarkerGroup.add(exBar);
+      const exDot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), goldQ);
+      exDot.position.y = -0.24;
+      jungleQuestMarkerGroup.add(exDot);
+      npc.add(jungleQuestMarkerGroup);
+
+      scene.add(npc);
+      addCylCollider(JUNGLE_QUEST_GIVER_POS.x, JUNGLE_QUEST_GIVER_POS.z, 0.75, 2.8);
+    }
+    buildJungleQuestGiverNPC();
     addMountain(jungleIsl, 10, -14, 38, 28, 22, rockMat, jungleMat, jx, jz);
     addMountain(jungleIsl, -58, 34, 24, 16, 16, rockMat, jungleMat, jx, jz);
     // Trappetempel i stein på jungel-øya
