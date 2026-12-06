@@ -4896,7 +4896,7 @@
         bfQNameEl.textContent = 'Slash Rush';
         bfQSubEl.textContent = '20m • 20x2 DMG • 2s Av';
         bfENameEl.textContent = 'Wind Slash';
-        bfESubEl.textContent = '50m • 1 DMG/m';
+        bfESubEl.textContent = '50m • 5 DMG/m';
         // Sabel-skills er åpne for testing nå!
         bfSkillE.classList.remove('locked');
       }
@@ -5917,29 +5917,64 @@
       spawnSparks(ragdoll.nodes.chest.pos, impulseDir, 24);
     }
 
-    // --- SABEL SKILL E: Diger Vind-projektail (flyr 50m, bærer Terminatoren og gir 1 DMG per meter på tilfeldige detaljer til vegg/50m!) ---
+    // --- SABEL SKILL E: Diger Vind-projektail (halvmåne-slash som på bildet, flyr 50m, 5 DMG/m på tilfeldige detaljer!) ---
+    function createCrescentSlashMesh(radius, arcSpan, maxWidth, color, opacity, zOffset = 0, bankAngle = 0.25) {
+      const segs = 28;
+      const positions = [];
+      const indices = [];
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const ang = (u - 0.5) * arcSpan;
+        // Asymmetrisk halvmåne: sylspiss i begge ender, bred og skarp i midten
+        const env = Math.pow(Math.sin(u * Math.PI), 0.72);
+        const w = maxWidth * env;
+        const rMid = radius + Math.sin(u * Math.PI) * 0.28;
+        const rOut = rMid + w * 0.45;
+        const rIn  = rMid - w * 0.55;
+
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const zTilt = Math.sin(bankAngle) * w * 0.5;
+
+        // Ytre skarp egg (foran), indre kant (bak)
+        positions.push(
+          ca * rOut, sa * rOut, zOffset + zTilt,
+          ca * rIn,  sa * rIn,  zOffset - zTilt
+        );
+        if (i < segs) {
+          const b = i * 2;
+          indices.push(b, b + 2, b + 3, b, b + 3, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        transparent: opacity < 1.0,
+        opacity,
+        depthWrite: opacity >= 1.0
+      });
+      return new THREE.Mesh(geo, mat);
+    }
+
     const windProjGroup = new THREE.Group();
-    const windBladeMat = new THREE.MeshBasicMaterial({
-      color: 0xbae6fd,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.86
-    });
-    const windOuterMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.55
-    });
-    const windArcMain = new THREE.Mesh(new THREE.RingGeometry(1.15, 2.35, 28, 1, -1.05, 2.1), windBladeMat);
-    windArcMain.rotation.z = Math.PI / 2;
-    windProjGroup.add(windArcMain);
-    const windArcInner = new THREE.Mesh(new THREE.RingGeometry(0.55, 1.35, 24, 1, -0.9, 1.8), windOuterMat);
-    windArcInner.rotation.z = Math.PI / 2;
-    windArcInner.position.z = -0.25;
-    windProjGroup.add(windArcInner);
-    const windAuraRing = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.11, 8, 28), windOuterMat);
-    windProjGroup.add(windAuraRing);
+    const windSlashPivot = new THREE.Group();
+    // Skråstilt ~25 grader som et ekte diagonalt sverd-hugg (ingen sirkel!)
+    windSlashPivot.rotation.z = -0.44;
+    windProjGroup.add(windSlashPivot);
+
+    // Mørk kant-kontur + kritthvit kjerne + tynne vind-striper bak
+    const windInkOutline = createCrescentSlashMesh(2.05, Math.PI * 0.96, 0.72, 0x090d16, 0.92, -0.05, 0.28);
+    windSlashPivot.add(windInkOutline);
+    const windWhiteCore = createCrescentSlashMesh(2.05, Math.PI * 0.92, 0.52, 0xffffff, 1.0, 0.02, 0.28);
+    windSlashPivot.add(windWhiteCore);
+    const windStreak1 = createCrescentSlashMesh(1.75, Math.PI * 0.85, 0.22, 0xbae6fd, 0.72, -0.34, 0.22);
+    windSlashPivot.add(windStreak1);
+    const windStreak2 = createCrescentSlashMesh(2.32, Math.PI * 0.78, 0.16, 0x38bdf8, 0.55, -0.52, 0.20);
+    windSlashPivot.add(windStreak2);
+
     windProjGroup.visible = false;
     scene.add(windProjGroup);
 
@@ -6024,8 +6059,7 @@
 
       windProjGroup.position.copy(windProjState.pos);
       windProjGroup.lookAt(windProjState.pos.clone().add(windProjState.dir));
-      windAuraRing.rotation.z += dt * 14.0;
-      windArcMain.rotation.x = Math.sin(performance.now() * 0.025) * 0.25;
+      windSlashPivot.rotation.z = -0.44 + Math.sin(performance.now() * 0.018) * 0.08;
 
       // Sjekk treff på Terminatoren hvis han ikke allerede flyr med projektilet
       if (!windProjState.carryingTerminator && activeTerm) {
@@ -6074,7 +6108,7 @@
           const alive = destructibleParts.filter(p => !p.broken && p.zone !== 'core');
           if (alive.length > 0) {
             const p = alive[Math.floor(Math.random() * alive.length)];
-            p.hp -= 1;
+            p.hp -= 5;
             p.obj.getWorldPosition(partPos);
             if (p.hp <= 0) {
               p.broken = true;
