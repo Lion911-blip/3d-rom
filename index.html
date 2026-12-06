@@ -1587,6 +1587,62 @@
     }
     buildSwordDealerNPC();
 
+    // --- JUNGEL QUEST GIVER NPC (på Jungel-øya, gir 500$ per oppdrag!) ---
+    const JUNGLE_QUEST_GIVER_POS = new THREE.Vector3(jx - 26, 0, jz + 54);
+    let jungleQuestMarkerGroup = null;
+
+    function buildJungleQuestGiverNPC() {
+      const npc = new THREE.Group();
+      npc.position.copy(JUNGLE_QUEST_GIVER_POS);
+      npc.rotation.y = Math.atan2((jx + 18) - JUNGLE_QUEST_GIVER_POS.x, (jz + 54) - JUNGLE_QUEST_GIVER_POS.z);
+
+      const skinM   = new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.7 });
+      const coatM   = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+      const pantsM  = new THREE.MeshStandardMaterial({ color: 0x3f2e1d, roughness: 0.85 });
+      const hatM    = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.78 });
+      const goldQ   = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.9, roughness: 0.25 });
+
+      for (const sx of [-0.18, 0.18]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.9, 0.28), pantsM);
+        leg.position.set(sx, 0.45, 0);
+        npc.add(leg);
+      }
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.92, 0.40), coatM);
+      body.position.set(0, 1.36, 0);
+      npc.add(body);
+      for (const sx of [-0.50, 0.50]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.82, 0.26), coatM);
+        arm.position.set(sx, 1.34, 0);
+        npc.add(arm);
+      }
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), skinM);
+      head.position.set(0, 2.08, 0);
+      npc.add(head);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.58, 0.10, 12), hatM);
+      brim.position.set(0, 2.34, 0);
+      npc.add(brim);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.36, 0.36, 10), hatM);
+      crown.position.set(0, 2.55, 0);
+      npc.add(crown);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.37, 0.08, 10), goldQ);
+      band.position.set(0, 2.41, 0);
+      npc.add(band);
+
+      jungleQuestMarkerGroup = new THREE.Group();
+      jungleQuestMarkerGroup.position.set(0, 3.35, 0);
+      const exBar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.18), goldQ);
+      exBar.position.y = 0.24;
+      jungleQuestMarkerGroup.add(exBar);
+      const exDot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), goldQ);
+      exDot.position.y = -0.24;
+      jungleQuestMarkerGroup.add(exDot);
+      npc.add(jungleQuestMarkerGroup);
+
+      scene.add(npc);
+      addCylCollider(JUNGLE_QUEST_GIVER_POS.x, JUNGLE_QUEST_GIVER_POS.z, 0.75, 2.8);
+    }
+    buildJungleQuestGiverNPC();
+
     // Kasser, bål og kanoner rundt landsbyen
     addCrateCluster(starterIsland, -34, -2, 0, 0);
     addCrateCluster(starterIsland,  34, -4, 0, 0);
@@ -1847,6 +1903,10 @@
       if (questMarkerGroup) {
         questMarkerGroup.position.y = 3.35 + Math.sin(t * 3.2) * 0.18;
         questMarkerGroup.rotation.y = t * 1.8;
+      }
+      if (jungleQuestMarkerGroup) {
+        jungleQuestMarkerGroup.position.y = 3.35 + Math.sin(t * 3.2 + 0.7) * 0.18;
+        jungleQuestMarkerGroup.rotation.y = t * 1.8;
       }
       if (swordMarkerGroup) {
         swordMarkerGroup.position.y = 3.35 + Math.sin(t * 3.2 + 1.2) * 0.18;
@@ -2884,7 +2944,20 @@
       roughness: 0.25,
       envMap: chromeEnvMap
     });
-    const eyeMat = new THREE.MeshStandardMaterial({
+    // --- Jungel-Terminator materialer (gress, grus og tre-armor!) ---
+    const jungleGrassPatchMat = new THREE.MeshStandardMaterial({ color: 0x3f8f29, roughness: 0.92, metalness: 0.02 });
+    const jungleGravelMat     = new THREE.MeshStandardMaterial({ color: 0x6b5b45, roughness: 0.95, metalness: 0.05 });
+    const woodArmorMat        = new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.85, metalness: 0.04 });
+    const woodTrimMat         = new THREE.MeshStandardMaterial({ color: 0x4a2c11, roughness: 0.90, metalness: 0.05 });
+
+    // --- Ødeleggbare detaljer på Terminatoren (hver brikke/form kan knuses og fly av!) ---
+    let destructibleParts = [];
+    const debrisList = [];
+    const sparkList = [];
+    let terminatorEyeGlow = null;
+    let terminatorPoweredOff = false;
+
+    let eyeMat = new THREE.MeshStandardMaterial({
       color: 0xff1a1a,
       emissive: 0xff1111,
       emissiveIntensity: 2.2,
@@ -2892,14 +2965,7 @@
       metalness: 0.1
     });
 
-    // --- Ødeleggbare detaljer på Terminatoren (hver brikke/form kan knuses og fly av!) ---
-    const destructibleParts = [];
-    const debrisList = [];
-    const sparkList = [];
-    let terminatorEyeGlow = null;
-    let terminatorPoweredOff = false;
-
-    const coreGlowMat = new THREE.MeshStandardMaterial({
+    let coreGlowMat = new THREE.MeshStandardMaterial({
       color: 0x3b1515,
       emissive: 0xff2200,
       emissiveIntensity: 0.9,
@@ -2910,13 +2976,16 @@
     const sparkGeo = new THREE.BoxGeometry(0.035, 0.035, 0.035);
     const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffbb33 });
 
+    let buildingTermHpBonus = 0;
+
     function registerDetail(obj, zone, maxHp = 20) {
       const idx = destructibleParts.length;
+      const actualHp = (zone === 'woodArmor') ? maxHp : (maxHp + buildingTermHpBonus);
       const part = {
         obj,
         zone,
-        hp: maxHp,
-        maxHp,
+        hp: actualHp,
+        maxHp: actualHp,
         broken: false
       };
       // Lagre bare indeks (tall) i userData – unngår sirkulær referanse ved clone()!
@@ -3393,36 +3462,6 @@
 
     const NODE_NAMES = Object.keys(STAND_OFFSETS);
 
-    const ragdoll = {
-      basePos: new THREE.Vector3(0, 0, -14),
-      facingYaw: 0,
-      state: 'standing', // 'standing' | 'ragdoll' | 'getup' | 'crawling'
-      ragdollTimer: 0,
-      getupTimer: 0,
-      getupDuration: 0.65,
-      crawlPhase: 0,
-      crawlPos: new THREE.Vector3(0, 0, -14),
-      nodes: {},
-      getupStart: {},
-      getupTarget: {},
-      constraints: [],
-      meshes: {}
-    };
-
-    // Opprett fysikk-noder
-    for (const name of NODE_NAMES) {
-      const p = STAND_OFFSETS[name].clone().add(ragdoll.basePos);
-      ragdoll.nodes[name] = {
-        name,
-        pos: p.clone(),
-        prev: p.clone(),
-        radius: NODE_RADII[name]
-      };
-      ragdoll.getupStart[name] = p.clone();
-      ragdoll.getupTarget[name] = p.clone();
-    }
-
-    // Opprett stive bein-forbindelser og struktur-avstivning for bryst/bekken
     const BONE_PAIRS = [
       // Bein
       ['ankleL', 'kneeL', 1.0],
@@ -3451,10 +3490,224 @@
       ['elbowR', 'handR', 1.0]
     ];
 
-    for (const [a, b, stiffness] of BONE_PAIRS) {
-      const len = STAND_OFFSETS[a].distanceTo(STAND_OFFSETS[b]);
-      ragdoll.constraints.push({ a, b, len, stiffness });
+    const shinLen = STAND_OFFSETS.ankleL.distanceTo(STAND_OFFSETS.kneeL);
+    const thighLen = STAND_OFFSETS.kneeL.distanceTo(STAND_OFFSETS.hipL);
+    const upperArmLen = STAND_OFFSETS.elbowL.distanceTo(STAND_OFFSETS.shoulderL);
+    const forearmLen = STAND_OFFSETS.handL.distanceTo(STAND_OFFSETS.elbowL);
+
+    let ragdoll = null;
+    let terminatorAI = null;
+    const terminators = [];
+    let activeTerm = null;
+
+    function addJungleDecorAndWoodArmor(meshes) {
+      // 1) Gress- og grusflekker på kropp, hode, skuldre og lår (dekor + knusbare detaljer)
+      const grassPatches = [
+        [meshes.head, 0.08, 0.24, 0.04, 0.26, 0.08, 0.24],
+        [meshes.head, -0.15, 0.14, -0.10, 0.14, 0.12, 0.18],
+        [meshes.torso, -0.26, 0.34, 0.08, 0.24, 0.10, 0.22],
+        [meshes.torso, 0.28, -0.22, -0.20, 0.22, 0.18, 0.12],
+        [meshes.upperArmL, 0, upperArmLen * 0.65, 0.07, 0.18, 0.22, 0.12],
+        [meshes.upperArmR, 0, upperArmLen * 0.60, -0.07, 0.18, 0.22, 0.12],
+        [meshes.thighL, -0.06, thighLen * 0.55, 0.10, 0.18, 0.28, 0.14],
+        [meshes.thighR, 0.06, thighLen * 0.50, -0.08, 0.18, 0.26, 0.14]
+      ];
+      for (const [parent, x, y, z, w, h, d] of grassPatches) {
+        addMesh(parent, new THREE.BoxGeometry(w, h, d), jungleGrassPatchMat, x, y, z, 0.12, 0.2, 0.08, 'torso', 15);
+      }
+
+      const gravelPatches = [
+        [meshes.head, -0.11, 0.21, 0.12, 0.14, 0.07, 0.14],
+        [meshes.pelvis, 0.18, 0.05, 0.16, 0.22, 0.16, 0.12],
+        [meshes.torso, 0.20, 0.32, -0.16, 0.20, 0.10, 0.18],
+        [meshes.thighL, 0.08, thighLen * 0.32, -0.09, 0.16, 0.20, 0.12],
+        [meshes.thighR, -0.08, thighLen * 0.68, 0.10, 0.16, 0.20, 0.12]
+      ];
+      for (const [parent, x, y, z, w, h, d] of gravelPatches) {
+        addMesh(parent, new THREE.BoxGeometry(w, h, d), jungleGravelMat, x, y, z, -0.1, 0.15, 0.05, 'torso', 15);
+      }
+
+      // 2) TRE-ARMOR (100 HP hver!) som beskytter brystet, hender/underarmer og føtter/legger
+      const makeWoodPlate = (parent, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => {
+        const grp = new THREE.Group();
+        grp.position.set(x, y, z);
+        grp.rotation.set(rx, ry, rz);
+        const main = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), woodArmorMat);
+        grp.add(main);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.025, Math.min(0.06, h * 0.25), d + 0.025), woodTrimMat);
+        grp.add(band);
+        parent.add(grp);
+        registerDetail(grp, 'woodArmor', 100);
+        return grp;
+      };
+
+      // Bryst-trearmor (foran, bak og sider)
+      makeWoodPlate(meshes.torso, 0.88, 0.62, 0.16, 0, -0.02, 0.36);
+      makeWoodPlate(meshes.torso, 0.86, 0.56, 0.14, 0, 0.02, -0.34);
+      makeWoodPlate(meshes.torso, 0.16, 0.52, 0.54, -0.46, -0.02, 0);
+      makeWoodPlate(meshes.torso, 0.16, 0.52, 0.54,  0.46, -0.02, 0);
+
+      // Hender / underarmer trearmor
+      for (const [fGroup, side] of [[meshes.forearmL, -1], [meshes.forearmR, 1]]) {
+        makeWoodPlate(fGroup, 0.24, forearmLen * 0.72, 0.24, side * 0.01, forearmLen * 0.48, 0);
+        makeWoodPlate(fGroup, 0.20, 0.26, 0.28, 0, -0.14, 0.02);
+      }
+
+      // Føtter / legger trearmor
+      for (const sGroup of [meshes.shinL, meshes.shinR]) {
+        makeWoodPlate(sGroup, 0.28, shinLen * 0.68, 0.28, 0, shinLen * 0.48, 0.02);
+        makeWoodPlate(sGroup, 0.40, 0.18, 0.64, 0, -0.14, 0.08);
+      }
     }
+
+    function createTerminatorInstance(opts) {
+      const termEyeMat = new THREE.MeshStandardMaterial({
+        color: 0xff1a1a,
+        emissive: 0xff1111,
+        emissiveIntensity: 2.2,
+        roughness: 0.15,
+        metalness: 0.1
+      });
+      const termCoreMat = new THREE.MeshStandardMaterial({
+        color: 0x3b1515,
+        emissive: 0xff2200,
+        emissiveIntensity: 0.9,
+        roughness: 0.35,
+        metalness: 0.5
+      });
+
+      const termRagdoll = {
+        basePos: opts.spawnPos.clone(),
+        facingYaw: 0,
+        state: 'standing',
+        ragdollTimer: 0,
+        getupTimer: 0,
+        getupDuration: 0.65,
+        crawlPhase: 0,
+        crawlPos: opts.spawnPos.clone(),
+        nodes: {},
+        getupStart: {},
+        getupTarget: {},
+        constraints: [],
+        meshes: {}
+      };
+
+      for (const name of NODE_NAMES) {
+        const p = STAND_OFFSETS[name].clone().add(termRagdoll.basePos);
+        termRagdoll.nodes[name] = {
+          name,
+          pos: p.clone(),
+          prev: p.clone(),
+          radius: NODE_RADII[name]
+        };
+        termRagdoll.getupStart[name] = p.clone();
+        termRagdoll.getupTarget[name] = p.clone();
+      }
+      for (const [a, b, stiffness] of BONE_PAIRS) {
+        const len = STAND_OFFSETS[a].distanceTo(STAND_OFFSETS[b]);
+        termRagdoll.constraints.push({ a, b, len, stiffness });
+      }
+
+      const termParts = [];
+      destructibleParts = termParts;
+      eyeMat = termEyeMat;
+      coreGlowMat = termCoreMat;
+      buildingTermHpBonus = opts.hpBonus || 0;
+
+      termRagdoll.meshes.shinL = createShinAndFootMesh(-1, shinLen);
+      termRagdoll.meshes.shinR = createShinAndFootMesh(1, shinLen);
+      termRagdoll.meshes.thighL = createThighMesh(-1, thighLen);
+      termRagdoll.meshes.thighR = createThighMesh(1, thighLen);
+      termRagdoll.meshes.pelvis = createPelvisMesh();
+      termRagdoll.meshes.torso = createTorsoMesh();
+      termRagdoll.meshes.upperArmL = createUpperArmMesh(-1, upperArmLen);
+      termRagdoll.meshes.upperArmR = createUpperArmMesh(1, upperArmLen);
+      termRagdoll.meshes.forearmL = createForearmAndHandMesh(-1, forearmLen);
+      termRagdoll.meshes.forearmR = createForearmAndHandMesh(1, forearmLen);
+      termRagdoll.meshes.head = createHeadMesh();
+      const termEyeGlow = terminatorEyeGlow;
+
+      if (opts.isJungle) {
+        addJungleDecorAndWoodArmor(termRagdoll.meshes);
+      }
+      buildingTermHpBonus = 0;
+
+      for (const key of Object.keys(termRagdoll.meshes)) {
+        scene.add(termRagdoll.meshes[key]);
+      }
+
+      return {
+        id: opts.id,
+        isJungle: !!opts.isJungle,
+        spawnPos: opts.spawnPos.clone(),
+        attackDmg: opts.attackDmg,
+        masteryXp: opts.masteryXp,
+        destructibleParts: termParts,
+        ragdoll: termRagdoll,
+        eyeMat: termEyeMat,
+        coreGlowMat: termCoreMat,
+        eyeGlow: termEyeGlow,
+        poweredOff: false,
+        ai: {
+          aggro: false,
+          walkPhase: 0,
+          attackCooldown: 0.6,
+          attackType: null,
+          attackSide: 1,
+          attackTime: 0,
+          attackDuration: 0.42,
+          attackHitDone: false,
+          blockTimer: 0,
+          stunTimer: 0
+        }
+      };
+    }
+
+    const starterTerm = createTerminatorInstance({
+      id: 'starter',
+      spawnPos: new THREE.Vector3(0, 0, -14),
+      isJungle: false,
+      hpBonus: 0,
+      attackDmg: 2,
+      masteryXp: 25
+    });
+
+    const jungleTerm = createTerminatorInstance({
+      id: 'jungle',
+      spawnPos: new THREE.Vector3(jx + 18, 0, jz + 54),
+      isJungle: true,
+      hpBonus: 10,
+      attackDmg: 4,
+      masteryXp: 75
+    });
+
+    terminators.push(starterTerm, jungleTerm);
+
+    function setActiveTerminator(term) {
+      if (activeTerm) {
+        activeTerm.poweredOff = terminatorPoweredOff;
+      }
+      activeTerm = term;
+      destructibleParts = term.destructibleParts;
+      ragdoll = term.ragdoll;
+      eyeMat = term.eyeMat;
+      coreGlowMat = term.coreGlowMat;
+      terminatorEyeGlow = term.eyeGlow;
+      terminatorPoweredOff = term.poweredOff;
+      terminatorAI = term.ai;
+    }
+
+    // Sett start-Terminator som aktiv og synk begge i scenen!
+    for (const term of terminators) {
+      setActiveTerminator(term);
+      // Midlertidig synk av poser ved oppstart
+      const n = ragdoll.nodes;
+      const dx = n.hipR.pos.x - n.hipL.pos.x;
+      if (!isNaN(dx)) {
+        // Meshene synkes straks syncTerminatorMeshes er definert nedenfor
+      }
+    }
+    setActiveTerminator(starterTerm);
 
     // Myke vinkel-grenser slik at kroppen ikke bretter seg unaturlig flatt inn i seg selv
     const MIN_DIST_PAIRS = [
@@ -3466,28 +3719,6 @@
       ['kneeL', 'kneeR', 0.35],
       ['ankleL', 'ankleR', 0.35]
     ];
-
-    // Opprett 3D-delene til Terminatoren og legg i scenen
-    const shinLen = STAND_OFFSETS.ankleL.distanceTo(STAND_OFFSETS.kneeL);
-    const thighLen = STAND_OFFSETS.kneeL.distanceTo(STAND_OFFSETS.hipL);
-    const upperArmLen = STAND_OFFSETS.elbowL.distanceTo(STAND_OFFSETS.shoulderL);
-    const forearmLen = STAND_OFFSETS.handL.distanceTo(STAND_OFFSETS.elbowL);
-
-    ragdoll.meshes.shinL = createShinAndFootMesh(-1, shinLen);
-    ragdoll.meshes.shinR = createShinAndFootMesh(1, shinLen);
-    ragdoll.meshes.thighL = createThighMesh(-1, thighLen);
-    ragdoll.meshes.thighR = createThighMesh(1, thighLen);
-    ragdoll.meshes.pelvis = createPelvisMesh();
-    ragdoll.meshes.torso = createTorsoMesh();
-    ragdoll.meshes.upperArmL = createUpperArmMesh(-1, upperArmLen);
-    ragdoll.meshes.upperArmR = createUpperArmMesh(1, upperArmLen);
-    ragdoll.meshes.forearmL = createForearmAndHandMesh(-1, forearmLen);
-    ragdoll.meshes.forearmR = createForearmAndHandMesh(1, forearmLen);
-    ragdoll.meshes.head = createHeadMesh();
-
-    for (const key of Object.keys(ragdoll.meshes)) {
-      scene.add(ragdoll.meshes[key]);
-    }
 
     // Hjelpefunksjon: orienter et lem mellom bottomPos og topPos med referanse-høyre
     const _vUp = new THREE.Vector3();
@@ -3811,7 +4042,7 @@
           if (!terminatorAI.attackHitDone && p >= 0.48) {
             terminatorAI.attackHitDone = true;
             if (distP <= 3.55 && player.pos.y < 3.6) {
-              damagePlayer(2, dxP, dzP);
+              damagePlayer(activeTerm ? activeTerm.attackDmg : 2, dxP, dzP);
             }
           }
 
@@ -4240,7 +4471,12 @@
       playMetalHitSound();
 
       for (const item of hitParts) {
-        const p = item.part;
+        let p = item.part;
+        // Hvis energikjernen er beskyttet av bryst-trearmor på Jungel-Terminatoren, ta skaden på trearmoren først!
+        if (p.zone === 'core' && activeTerm && activeTerm.isJungle) {
+          const chestWood = destructibleParts.find(wp => !wp.broken && wp.zone === 'woodArmor' && wp.obj.parent === ragdoll.meshes.torso);
+          if (chestWood) p = chestWood;
+        }
         p.hp -= SABER_DMG;
         if (p.hp <= 0) {
           p.broken = true;
@@ -4250,14 +4486,15 @@
 
           if (p.zone === 'core' && !terminatorPoweredOff) {
             terminatorPoweredOff = true;
+            if (activeTerm) activeTerm.poweredOff = true;
             playShutdownSound();
             spawnSparks(item.pos, impulseDir, 24);
             eyeMat.emissiveIntensity = 0.0;
             eyeMat.color.setHex(0x2a0808);
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
-            const questDone = checkQuestCompletion();
-            awardMasteryXp('saber', MASTERY_KILL_XP, questDone);
+            const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
+            awardMasteryXp('saber', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         } else {
           spawnSparks(item.pos, impulseDir, 6);
@@ -4366,6 +4603,21 @@
       impulseDir.y = Math.max(impulseDir.y, 0.18);
       impulseDir.normalize();
 
+      // 100 KOMBO PÅ HENDER: Ødelegg ALL tre-armor på Jungel-Terminatoren momentalt!
+      if (comboState.count >= 100 && activeTerm && activeTerm.isJungle) {
+        const intactWood = destructibleParts.filter(p => !p.broken && p.zone === 'woodArmor');
+        if (intactWood.length > 0) {
+          for (const wp of intactWood) {
+            wp.hp = 0;
+            wp.broken = true;
+            wp.obj.visible = false;
+            spawnDebris(wp.obj, impulseDir);
+          }
+          playMetalBreakSound();
+          showToast('🔥 100 KOMBO! TRE-ARMOR KNUST MOMENTALT!', 3.2);
+        }
+      }
+
       // --- Finn den nøyaktige brikken du sikter på med sikteprikken (eller nærmeste innen 1 m) ---
       const aimRay = new THREE.Raycaster();
       aimRay.setFromCamera(new THREE.Vector2(0, 0), camera);
@@ -4467,6 +4719,11 @@
 
       let anyBroke = false;
       if (targetPart) {
+        // Hvis energikjernen er beskyttet av bryst-trearmor på Jungel-Terminatoren, ta skaden på trearmoren først!
+        if (targetPart.zone === 'core' && activeTerm && activeTerm.isJungle) {
+          const chestWood = destructibleParts.find(wp => !wp.broken && wp.zone === 'woodArmor' && wp.obj.parent === ragdoll.meshes.torso);
+          if (chestWood) targetPart = chestWood;
+        }
         targetPart.hp -= punchDamage;
         if (targetPart.hp <= 0) {
           targetPart.broken = true;
@@ -4477,14 +4734,15 @@
           // Hvis brikken/kjernen under de metalliske ribbeina blir ødelagt -> SKRU AV TERMINATOREN!
           if (targetPart.zone === 'core' && !terminatorPoweredOff) {
             terminatorPoweredOff = true;
+            if (activeTerm) activeTerm.poweredOff = true;
             playShutdownSound();
             spawnSparks(targetHitPos, impulseDir, 24);
             eyeMat.emissiveIntensity = 0.0;
             eyeMat.color.setHex(0x2a0808);
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
-            const questDone = checkQuestCompletion();
-            awardMasteryXp('hands', MASTERY_KILL_XP, questDone);
+            const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
+            awardMasteryXp('hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         } else {
           spawnSparks(targetHitPos, impulseDir, targetPart.zone === 'core' ? 8 : 4);
@@ -4699,7 +4957,9 @@
       level: 1,
       money: 0,
       active: false,
+      activeType: 'starter', // 'starter' (250$) | 'jungle' (500$)
       dialogOpen: false,
+      dialogType: 'starter',
       swordDialogOpen: false,
       toastTimer: 0,
       levelFlashTimer: 0,
@@ -4728,10 +4988,14 @@
     function updateLevelUI() {
       levelTextEl.textContent = `Level ${questState.level}`;
       moneyTextEl.textContent = `${questState.money}$`;
-      const capped = questState.level >= STARTER_QUEST_MAX_LEVEL;
-      questTrackerRewardEl.textContent = capped
-        ? 'Belønning: 250$ (Kun penger • Ingen XP over Lv. 10)'
-        : 'Belønning: 250$ • +1 Level';
+      if (questState.active && questState.activeType === 'jungle') {
+        questTrackerRewardEl.textContent = 'Belønning: 500$ • +1 Level';
+      } else {
+        const capped = questState.level >= STARTER_QUEST_MAX_LEVEL;
+        questTrackerRewardEl.textContent = capped
+          ? 'Belønning: 250$ (Kun penger • Ingen XP over Lv. 10)'
+          : 'Belønning: 250$ • +1 Level';
+      }
     }
 
     function updateCompassUI() {
@@ -4773,29 +5037,43 @@
       compassDistEl.textContent = `${distShore} m`;
     }
 
-    function checkQuestCompletion() {
+    function checkQuestCompletion(killedTermId = 'starter') {
       if (!questState.active) return false;
+      if (questState.activeType === 'jungle' && killedTermId !== 'jungle') return false;
+      if (questState.activeType === 'starter' && killedTermId !== 'starter') return false;
+
+      const isJungleQuest = (questState.activeType === 'jungle');
       questState.active = false;
-      questState.money += 250;
       questTrackerEl.style.display = 'none';
 
-      if (questState.level < STARTER_QUEST_MAX_LEVEL) {
+      if (isJungleQuest) {
+        questState.money += 500;
         questState.level += 1;
         questState.lastQuestGaveXp = true;
         questState.levelFlashTimer = 0.7;
         levelHudEl.classList.add('level-flash');
-        if (questState.level === STARTER_QUEST_MAX_LEVEL) {
-          compassState.reachedJungle = false;
-          showToast('LEVEL 10! Kompasset viser nå veien til Jungelen!', 4.2);
-        } else {
-          showToast('OPPDRAG FULLFØRT! +250$ • LEVEL UP!', 3.2);
-        }
+        showToast('JUNGEL-OPPDRAG FULLFØRT! +500$ • LEVEL UP!', 3.6);
         playLevelUpSound();
       } else {
-        // Fra Level 10 og oppover gir den første Quest Giveren KUN penger (ingen XP/Level Up)!
-        questState.lastQuestGaveXp = false;
-        showToast('OPPDRAG FULLFØRT! +250$ (Ingen XP over Level 10 – dra til Jungelen!)', 3.5);
-        playRubberGrabSound();
+        questState.money += 250;
+        if (questState.level < STARTER_QUEST_MAX_LEVEL) {
+          questState.level += 1;
+          questState.lastQuestGaveXp = true;
+          questState.levelFlashTimer = 0.7;
+          levelHudEl.classList.add('level-flash');
+          if (questState.level === STARTER_QUEST_MAX_LEVEL) {
+            compassState.reachedJungle = false;
+            showToast('LEVEL 10! Kompasset viser nå veien til Jungelen!', 4.2);
+          } else {
+            showToast('OPPDRAG FULLFØRT! +250$ • LEVEL UP!', 3.2);
+          }
+          playLevelUpSound();
+        } else {
+          // Fra Level 10 og oppover gir den første Quest Giveren KUN penger (ingen XP/Level Up)!
+          questState.lastQuestGaveXp = false;
+          showToast('OPPDRAG FULLFØRT! +250$ (Ingen XP over Level 10 – dra til Jungelen!)', 3.5);
+          playRubberGrabSound();
+        }
       }
 
       updateLevelUI();
@@ -4805,13 +5083,22 @@
 
     function handleQuestKeyF() {
       const distToQuest = Math.hypot(player.pos.x - QUEST_GIVER_POS.x, player.pos.z - QUEST_GIVER_POS.z);
+      const distToJungleQuest = Math.hypot(player.pos.x - JUNGLE_QUEST_GIVER_POS.x, player.pos.z - JUNGLE_QUEST_GIVER_POS.z);
       const distToSword = Math.hypot(player.pos.x - SWORD_DEALER_POS.x, player.pos.z - SWORD_DEALER_POS.z);
 
       // Hvis Quest-dialog er åpen -> godta oppdrag!
       if (questState.dialogOpen) {
         questState.dialogOpen = false;
         questState.active = true;
+        questState.activeType = questState.dialogType;
         questDialogEl.style.display = 'none';
+        const qtDesc = questTrackerEl.querySelector('.qt-desc');
+        if (qtDesc) {
+          qtDesc.textContent = questState.activeType === 'jungle'
+            ? 'Beseir Jungel-Terminatoren – ødelegg energikjernen (0 / 1)'
+            : 'Beseir Terminatoren – ødelegg energikjernen (0 / 1)';
+        }
+        updateLevelUI();
         questTrackerEl.style.display = 'block';
         playRubberGrabSound();
         return;
@@ -4853,8 +5140,15 @@
           swordDialogHintEl.innerHTML = 'Trykk <b>F</b> for å kjøpe • Trykk <b>N</b> for å lukke';
         }
         swordDialogEl.style.display = 'block';
+      } else if (distToJungleQuest <= 5.2 && !questState.active) {
+        questState.dialogOpen = true;
+        questState.dialogType = 'jungle';
+        questDialogMsgEl.textContent = '«Jungel-Terminatoren har 100 HP tre-armor på bryst, hender og føtter, og slår for 4 DMG! Beseir ham!»';
+        questDialogRewardEl.textContent = 'Belønning: 500$ + 1 Level Up';
+        questDialogEl.style.display = 'block';
       } else if (distToQuest <= 5.2 && !questState.active) {
         questState.dialogOpen = true;
+        questState.dialogType = 'starter';
         if (questState.level >= STARTER_QUEST_MAX_LEVEL) {
           questDialogMsgEl.textContent = '«Du har nådd Level 10! Jeg kan ikke gi deg mer XP lenger – men du får fortsatt penger. Følg kompasset til Jungelen!»';
           questDialogRewardEl.textContent = 'Belønning: 250$ (Kun penger • Ingen XP)';
@@ -4868,9 +5162,10 @@
 
     function updateQuestSystem(dt) {
       const distToQuest = Math.hypot(player.pos.x - QUEST_GIVER_POS.x, player.pos.z - QUEST_GIVER_POS.z);
+      const distToJungleQuest = Math.hypot(player.pos.x - JUNGLE_QUEST_GIVER_POS.x, player.pos.z - JUNGLE_QUEST_GIVER_POS.z);
       const distToSword = Math.hypot(player.pos.x - SWORD_DEALER_POS.x, player.pos.z - SWORD_DEALER_POS.z);
 
-      if (questState.dialogOpen && distToQuest > 6.5) {
+      if (questState.dialogOpen && Math.min(distToQuest, distToJungleQuest) > 6.5) {
         questState.dialogOpen = false;
         questDialogEl.style.display = 'none';
       }
@@ -4882,6 +5177,9 @@
       if (isLocked && !questState.dialogOpen && !questState.swordDialogOpen) {
         if (distToSword <= 5.2 && distToSword <= distToQuest) {
           questInteractEl.textContent = '[F] Snakk med Sverd-selger (Sabel – 1000$)';
+          questInteractEl.style.display = 'block';
+        } else if (distToJungleQuest <= 5.2 && !questState.active) {
+          questInteractEl.textContent = '[F] Snakk med Jungel Quest Giver (500$)';
           questInteractEl.style.display = 'block';
         } else if (distToQuest <= 5.2 && !questState.active) {
           questInteractEl.textContent = '[F] Snakk med Quest Giver';
@@ -4925,19 +5223,6 @@
       maxHp: 100,
       regenTimer: 0,
       flashTimer: 0
-    };
-
-    const terminatorAI = {
-      aggro: false,
-      walkPhase: 0,
-      attackCooldown: 0.6,
-      attackType: null, // 'punch' | 'kick' | null
-      attackSide: 1,
-      attackTime: 0,
-      attackDuration: 0.42,
-      attackHitDone: false,
-      blockTimer: 0,
-      stunTimer: 0
     };
 
     function updatePlayerHealthUI() {
@@ -5205,8 +5490,8 @@
             eyeMat.color.setHex(0x2a0808);
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
-            const questDone = checkQuestCompletion();
-            awardMasteryXp('hands', MASTERY_KILL_XP, questDone);
+            const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
+            awardMasteryXp('hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         }
       }
@@ -5716,7 +6001,9 @@
       player.yaw = 0;
       player.pitch = 0;
 
-      resetTerminator();
+      resetTerminator(starterTerm);
+      resetTerminator(jungleTerm);
+      setActiveTerminator(starterTerm);
       updateLevelUI();
       updatePlayerHealthUI();
       updateComboUI();
@@ -5806,9 +6093,13 @@
       player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch));
     });
 
-    function resetTerminator() {
+    function resetTerminator(targetTerm = activeTerm) {
+      if (!targetTerm) return;
+      const prevActive = activeTerm;
+      setActiveTerminator(targetTerm);
       releaseGrab();
       terminatorPoweredOff = false;
+      targetTerm.poweredOff = false;
       eyeMat.color.setHex(0xff1a1a);
       eyeMat.emissiveIntensity = 2.2;
       coreGlowMat.emissiveIntensity = 0.9;
@@ -5827,8 +6118,8 @@
 
       ragdoll.state = 'standing';
       ragdoll.ragdollTimer = 0;
-      ragdoll.basePos.set(0, 0, 0); // Spawner alltid rett i midten av Starter-øya!
-      ragdoll.crawlPos.set(0, 0, 0);
+      ragdoll.basePos.copy(targetTerm.spawnPos);
+      ragdoll.crawlPos.copy(targetTerm.spawnPos);
       chokeGrab.active = false;
       chokeGrab.hits = 0;
       updateChokeUI();
@@ -5846,7 +6137,15 @@
         ragdoll.nodes[name].prev.copy(targetPos[name]);
       }
       syncTerminatorMeshes();
+      if (prevActive && prevActive !== targetTerm) {
+        setActiveTerminator(prevActive);
+      }
     }
+
+    // Synk begge Terminatorene i scenen ved oppstart
+    resetTerminator(jungleTerm);
+    resetTerminator(starterTerm);
+    setActiveTerminator(starterTerm);
 
     window.addEventListener('keydown', (e) => {
       keys[e.code] = true;
@@ -5881,7 +6180,9 @@
         }
       }
       if (e.code === 'KeyR' && isLocked) {
-        resetTerminator();
+        resetTerminator(starterTerm);
+      resetTerminator(jungleTerm);
+      setActiveTerminator(starterTerm);
       }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         e.preventDefault();
@@ -6320,6 +6621,20 @@
       const dt = Math.min(clock.getDelta(), 0.033);
       if (dt > 0.0001) currentFrameDt = dt;
       if (isLocked) {
+        // Velg nærmeste Terminator (Starter-øya vs Jungel-øya) så begge fungerer uavhengig!
+        let closestTerm = starterTerm;
+        let closestDistSq = Infinity;
+        for (const t of terminators) {
+          const dSq = Math.pow(player.pos.x - t.ragdoll.basePos.x, 2) + Math.pow(player.pos.z - t.ragdoll.basePos.z, 2);
+          if (dSq < closestDistSq) {
+            closestDistSq = dSq;
+            closestTerm = t;
+          }
+        }
+        if (closestTerm !== activeTerm && !grabState.active && !chokeGrab.active && !slamState.active) {
+          setActiveTerminator(closestTerm);
+        }
+
         updateSeaWorld(dt);
         updatePlayer(dt);
         if (!slamState.active || slamState.slammed) {
