@@ -987,7 +987,7 @@
         W A S D – Gå / Svøm<br />
         Shift – Løp<br />
         Caps Lock – Vanlig dash<br />
-        Mellomrom – Hopp<br />
+        Mellomrom – Hopp / Air Jump (maks 10 ganger i lufta)<br />
         Mus – Snu kamera<br />
         M1 (Venstreklikk) – Slå (hold inne for kombo)<br />
         M2 (Høyreklikk) – Grip Terminator med venstre gummi-hånd<br />
@@ -1027,6 +1027,8 @@
     const FRICTION = 10.0;
     const PLAYER_GRAVITY = -24.0;
     const JUMP_SPEED = 9.5;
+    const MAX_AIR_JUMPS = 10;
+    let airJumpsLeft = MAX_AIR_JUMPS;
     const BASE_FOV = 75;
     const RUN_FOV = 84;
 
@@ -6573,6 +6575,25 @@
       resetTerminator(jungleTerm);
       setActiveTerminator(starterTerm);
       }
+      if (e.code === 'Space' && isLocked && !e.repeat) {
+        if (!player.onGround && !player.inWater && !dashState.active && !saberRushState.active && airJumpsLeft > 0) {
+          airJumpsLeft -= 1;
+          player.vel.y = JUMP_SPEED;
+          playWhooshSound();
+          // Hvit/lyseblå luft-ring under føttene ved Air Jump!
+          const airMat = new THREE.MeshBasicMaterial({
+            color: 0xe0f2fe,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.85
+          });
+          const airRing = new THREE.Mesh(shockGeo, airMat);
+          airRing.rotation.x = -Math.PI / 2;
+          airRing.position.set(player.pos.x, player.pos.y + 0.06, player.pos.z);
+          scene.add(airRing);
+          shockwaves.push({ mesh: airRing, mat: airMat, time: 0, duration: 0.32 });
+        }
+      }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         e.preventDefault();
       }
@@ -6958,12 +6979,14 @@
           player.vel.y = 8.2;
         }
         player.onGround = false;
+        airJumpsLeft = MAX_AIR_JUMPS;
       }
 
       if (player.pos.y <= groundY) {
         player.pos.y = groundY;
         if (player.vel.y < 0) player.vel.y = 0;
         player.onGround = !isInWater;
+        if (player.onGround) airJumpsLeft = MAX_AIR_JUMPS;
       } else if (player.pos.y + EYE_HEIGHT + 0.3 >= ROOM_HEIGHT) {
         player.pos.y = ROOM_HEIGHT - EYE_HEIGHT - 0.3;
         if (player.vel.y > 0) player.vel.y = 0;
