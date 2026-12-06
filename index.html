@@ -3800,16 +3800,25 @@
       orientLimb(ragdoll.meshes.forearmR, n.handR.pos, n.elbowR.pos, _chestRight);
     }
 
-    function computeStandingPose(centerX, centerZ, yaw, outMap) {
-      // Hold Terminatoren på den store Starter-øya (radius 94m) og utenfor hus/fjell
-      const distFromIsland = Math.hypot(centerX, centerZ);
-      let clampedX = centerX;
-      let clampedZ = centerZ;
-      if (distFromIsland > 94.0) {
-        const s = 94.0 / distFromIsland;
-        clampedX *= s;
-        clampedZ *= s;
+    function clampToTerminatorIsland(x, z) {
+      const cx = (activeTerm && activeTerm.isJungle) ? jx : 0;
+      const cz = (activeTerm && activeTerm.isJungle) ? jz : 0;
+      const maxR = (activeTerm && activeTerm.isJungle) ? 110.0 : 94.0;
+      const dx = x - cx;
+      const dz = z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d > maxR) {
+        const s = maxR / d;
+        return { x: cx + dx * s, z: cz + dz * s };
       }
+      return { x, z };
+    }
+
+    function computeStandingPose(centerX, centerZ, yaw, outMap) {
+      // Hold Terminatoren på sin egen øy (Starter-øya eller Jungel-øya) og utenfor hus/fjell
+      const clamped = clampToTerminatorIsland(centerX, centerZ);
+      let clampedX = clamped.x;
+      let clampedZ = clamped.z;
       const tmpCenter = new THREE.Vector3(clampedX, 0, clampedZ);
       resolveSolidCollisions(tmpCenter, 1.4, 5.0);
       clampedX = tmpCenter.x;
@@ -3947,12 +3956,10 @@
             const nz = dzP / Math.max(0.001, distP);
             ragdoll.basePos.x += nx * walkSpeed * dt;
             ragdoll.basePos.z += nz * walkSpeed * dt;
-            // Hold på Starter-øya og utenfor hus/fjell
-            const dIsl = Math.hypot(ragdoll.basePos.x, ragdoll.basePos.z);
-            if (dIsl > 94.0) {
-              ragdoll.basePos.x *= 94.0 / dIsl;
-              ragdoll.basePos.z *= 94.0 / dIsl;
-            }
+            // Hold på sin egen øy og utenfor hus/fjell
+            const clamped = clampToTerminatorIsland(ragdoll.basePos.x, ragdoll.basePos.z);
+            ragdoll.basePos.x = clamped.x;
+            ragdoll.basePos.z = clamped.z;
             resolveSolidCollisions(ragdoll.basePos, 1.35, 5.0);
             terminatorAI.walkPhase += dt * 7.5;
             isWalking = true;
