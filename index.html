@@ -5963,24 +5963,14 @@
     }
 
     const windProjGroup = new THREE.Group();
-    const tripleSlashConfigs = [
-      { rz: -0.42, zOff:  0.45, scale: 1.08 },
-      { rz:  0.38, zOff: -0.15, scale: 1.00 },
-      { rz:  0.04, zOff: -0.75, scale: 0.94 }
-    ];
-    for (const cfg of tripleSlashConfigs) {
-      const waveGrp = new THREE.Group();
-      waveGrp.rotation.z = cfg.rz;
-      waveGrp.position.z = cfg.zOff;
-      waveGrp.scale.setScalar(cfg.scale);
-
-      // Ytre lysende cyan-blå energi + hvit kjerne (ekte Blox Fruits Saber Triple Slash!)
-      waveGrp.add(createBloxSlashWaveMesh(2.05, Math.PI * 0.86, 1.55, 0x0ea5e9, 0.48));
-      waveGrp.add(createBloxSlashWaveMesh(1.98, Math.PI * 0.80, 1.05, 0x7dd3fc, 0.78));
-      waveGrp.add(createBloxSlashWaveMesh(1.92, Math.PI * 0.72, 0.55, 0xffffff, 0.96));
-
-      windProjGroup.add(waveGrp);
-    }
+    const singleSlashWave = new THREE.Group();
+    singleSlashWave.rotation.z = -0.18;
+    singleSlashWave.scale.setScalar(1.22);
+    // 1 diger, skarp energibølge fremover i fartsretningen (Blox Fruits Saber X-stil!)
+    singleSlashWave.add(createBloxSlashWaveMesh(2.15, Math.PI * 0.88, 1.75, 0x0ea5e9, 0.52));
+    singleSlashWave.add(createBloxSlashWaveMesh(2.08, Math.PI * 0.82, 1.20, 0x7dd3fc, 0.82));
+    singleSlashWave.add(createBloxSlashWaveMesh(2.00, Math.PI * 0.74, 0.65, 0xffffff, 0.98));
+    windProjGroup.add(singleSlashWave);
 
     windProjGroup.visible = false;
     scene.add(windProjGroup);
