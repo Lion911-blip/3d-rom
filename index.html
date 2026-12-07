@@ -6017,7 +6017,11 @@
     const heavyRipState = {
       cooldown: 0,
       maxCooldown: 12.0,
-      readyFlashTimer: 0
+      readyFlashTimer: 0,
+      animActive: false,
+      animTime: 0,
+      animDuration: 0.95,
+      thrownSoundPlayed: false
     };
 
     const heavyThrownParts = [];
@@ -6046,6 +6050,9 @@
 
       const ripCount = Math.min(20, candidates.length);
       heavyRipState.cooldown = heavyRipState.maxCooldown;
+      heavyRipState.animActive = true;
+      heavyRipState.animTime = 0;
+      heavyRipState.thrownSoundPlayed = false;
 
       const ripPos = new THREE.Vector3();
       const ripQuat = new THREE.Quaternion();
@@ -6066,16 +6073,16 @@
         projMesh.scale.copy(ripScale);
         scene.add(projMesh);
 
-        // Svev raskt opp/bak mot spilleren i et lite øyeblikk før den kastes rett på Terminatoren!
+        // Hver del får en fast vinkel i den virvlende kulen mellom hendene dine!
         const ang = (i / ripCount) * Math.PI * 2;
-        const hoverOffset = new THREE.Vector3(Math.cos(ang) * 1.4, 1.4 + (i % 4) * 0.35, Math.sin(ang) * 1.4);
         heavyThrownParts.push({
           mesh: projMesh,
-          delay: 0.14 + (i % 5) * 0.04,
           phase: 'pull',
-          targetPull: camera.position.clone().add(hoverOffset),
-          speed: 34.0,
-          life: 2.8,
+          orbitAng: ang,
+          orbitRad: 0.16 + (i % 3) * 0.08,
+          orbitY: -0.18 + ((i % 4) - 1.5) * 0.09,
+          speed: 38.0,
+          life: 3.2,
           angVel: new THREE.Vector3((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16)
         });
       }
@@ -6094,9 +6101,29 @@
     }
 
     function updateHeavyThrownParts(dt) {
+      if (heavyRipState.animActive) {
+        heavyRipState.animTime += dt;
+        if (heavyRipState.animTime >= 0.68 && !heavyRipState.thrownSoundPlayed) {
+          heavyRipState.thrownSoundPlayed = true;
+          playWhooshSound();
+          punchState.camKick = 0.10;
+        }
+        if (heavyRipState.animTime >= heavyRipState.animDuration) {
+          heavyRipState.animActive = false;
+        }
+      }
+
       if (heavyThrownParts.length === 0) return;
       const targetPos = ragdoll ? ragdoll.nodes.chest.pos : new THREE.Vector3();
       const tmpDir = new THREE.Vector3();
+      const camFwd = new THREE.Vector3();
+      const camRight = new THREE.Vector3();
+      const camUp = new THREE.Vector3();
+      camera.getWorldDirection(camFwd);
+      camRight.crossVectors(camFwd, new THREE.Vector3(0, 1, 0)).normalize();
+      camUp.crossVectors(camRight, camFwd).normalize();
+      const holdCenter = camera.position.clone().addScaledVector(camFwd, 1.12);
+      const tSpin = performance.now() * 0.008;
       let anyBroke = false;
 
       for (let i = heavyThrownParts.length - 1; i >= 0; i--) {
@@ -6113,9 +6140,15 @@
         tp.mesh.rotation.z += tp.angVel.z * dt;
 
         if (tp.phase === 'pull') {
-          tp.delay -= dt;
-          tp.mesh.position.lerp(tp.targetPull, Math.min(1, dt * 14));
-          if (tp.delay <= 0) tp.phase = 'throw';
+          if (heavyRipState.animActive && heavyRipState.animTime < 0.68) {
+            const a = tp.orbitAng + tSpin;
+            const targetHold = holdCenter.clone()
+              .addScaledVector(camRight, Math.cos(a) * tp.orbitRad)
+              .addScaledVector(camUp, tp.orbitY + Math.sin(a) * 0.12);
+            tp.mesh.position.lerp(targetHold, Math.min(1, dt * 15));
+          } else {
+            tp.phase = 'throw';
+          }
         } else {
           tmpDir.subVectors(targetPos, tp.mesh.position);
           const dist = tmpDir.length();
@@ -6700,6 +6733,8 @@
       masteryState.heavynes = { level: 0, xp: 0 };
       heavyState.m1Cooldown = 0;
       heavyRipState.cooldown = 0;
+      heavyRipState.animActive = false;
+      heavyRipState.animTime = 0;
       for (const tp of heavyThrownParts) scene.remove(tp.mesh);
       heavyThrownParts.length = 0;
       equipWeaponSlot(1);
@@ -7093,6 +7128,47 @@
 
       slashArcMat.opacity = 0;
       saberMesh.visible = false;
+
+      // --- HEAVYNES Q-ANIMASJON: Strekk ut begge hender, grip delene inn i hendene, og kast dem frem! ---
+      if (heavyRipState.animActive) {
+        const p = Math.min(1, heavyRipState.animTime / heavyRipState.animDuration);
+        leftArmPivot.visible = true;
+        let rx, ry, rz, ox, oy, oz;
+        if (p < 0.36) {
+          // Fase 1: Strekk hendene ut og riv delene til deg!
+          const k = Math.sin((p / 0.36) * Math.PI * 0.5);
+          ox = 0.30 - k * 0.08;
+          oy = -0.26 + k * 0.08;
+          oz = -0.44 - k * 0.34;
+          rx = 0.14 + k * 0.22;
+          ry = -0.18 + k * 0.26;
+          rz = 0.06 - k * 0.25;
+        } else if (p < 0.72) {
+          // Fase 2: Hold og samle delene mellom hendene før kastet!
+          const k = (p - 0.36) / 0.36;
+          ox = 0.22 + k * 0.06;
+          oy = -0.18 - k * 0.04;
+          oz = -0.78 + k * 0.34;
+          rx = 0.36 - k * 0.28;
+          ry = 0.08 + k * 0.10;
+          rz = -0.19 - k * 0.12;
+        } else {
+          // Fase 3: Kast begge hendene kraftig fremover!
+          const k = (p - 0.72) / 0.28;
+          const thrust = Math.sin(k * Math.PI);
+          ox = 0.28 - thrust * 0.10;
+          oy = -0.22 + thrust * 0.14;
+          oz = -0.44 - thrust * 0.48;
+          rx = 0.08 + thrust * 0.28;
+          ry = 0.18 - thrust * 0.30;
+          rz = -0.31 + thrust * 0.35;
+        }
+        rightArmPivot.position.set(ox, oy, oz);
+        rightArmPivot.rotation.set(rx, ry, rz);
+        leftArmPivot.position.set(-ox, oy, oz);
+        leftArmPivot.rotation.set(rx, -ry, -rz);
+        return;
+      }
 
       if (grabState.active) {
         // Når venstre hånd holder Terminatoren med gummi-grepet:
