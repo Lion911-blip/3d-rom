@@ -2726,6 +2726,8 @@
       comboInterval: 0.16, // Rask spam når du holder inne M1
       leftShow: 0,         // 0 = skjult nede, 1 = fremme klar til å slå
       camKick: 0,
+      shakeTimer: 0,
+      shakeAmp: 0,
       right: { active: false, time: 0, duration: 0.28, hitChecked: false },
       left:  { active: false, time: 0, duration: 0.28, hitChecked: false }
     };
@@ -2751,12 +2753,14 @@
         return;
       }
 
-      // Hvis du bruker Heavynes (slot 3): tungt M1-slag med 2 sekunders cooldown!
+      // Hvis du bruker Heavynes (slot 3): lynraskt tungt M1-slag med 2 sekunders cooldown!
       if (weaponState.equippedSlot === 3) {
         if (heavyState.m1Cooldown > 0) return;
         heavyState.m1Cooldown = heavyState.m1MaxCooldown;
-        startHandPunch('right');
-        punchState.nextHand = 'right';
+        heavyState.strikeActive = true;
+        heavyState.strikeTime = 0;
+        heavyState.strikeHitChecked = false;
+        playWhooshSound();
         return;
       }
 
@@ -5089,8 +5093,10 @@
           spawnSparks(targetHitPos, impulseDir, 6);
         }
 
-        // Heavynes M1 mot blokk: hender tar 10 DMG OG ALLE uknuste detaljer tar 1 DMG per slag!
+        // Heavynes M1 mot blokk: hender tar 10 DMG OG ALLE uknuste detaljer tar 1 DMG per slag + skjermristing!
         if (isHeavyM1) {
+          punchState.shakeTimer = 0.24;
+          punchState.shakeAmp = 0.075;
           spawnShockwave(ragdoll.basePos.x, ragdoll.basePos.z);
           for (const p of destructibleParts) {
             if (p.broken || p.zone === 'core' || p === blockPart) continue;
@@ -5114,15 +5120,49 @@
         return; // Ingen ragdoll når han blokkerer eller du treffer hendene hans!
       }
 
-      // Ikke blokkert -> Sett Terminator i full ragdoll-modus (med mindre han sitter fast i gulvet!)
+      // Ikke blokkert -> Heavynes M1 dytter 0,5m UTEN ragdoll + rister skjermen; vanlig Hender gir ragdoll!
       terminatorAI.aggro = true;
       terminatorAI.attackType = null;
-      if (ragdoll.state !== 'stuck') {
-        ragdoll.state = 'ragdoll';
-        ragdoll.ragdollTimer = 0;
+      if (isHeavyM1) {
+        punchState.shakeTimer = 0.28;
+        punchState.shakeAmp = 0.095;
+        playDashSmashSound();
+        spawnSparks(targetHitPos, impulseDir, 18);
+
+        // Dypp/dytt Terminatoren 0,5 meter bakover UTEN ragdoll!
+        if (ragdoll.state !== 'stuck') {
+          const pushLen = Math.hypot(lookDir.x, lookDir.z);
+          if (pushLen > 0.001) {
+            const px = (lookDir.x / pushLen) * 0.5;
+            const pz = (lookDir.z / pushLen) * 0.5;
+            if (ragdoll.state === 'standing') {
+              ragdoll.basePos.x += px;
+              ragdoll.basePos.z += pz;
+              const clamped = clampToTerminatorIsland(ragdoll.basePos.x, ragdoll.basePos.z);
+              ragdoll.basePos.x = clamped.x;
+              ragdoll.basePos.z = clamped.z;
+              resolveSolidCollisions(ragdoll.basePos, 1.35, 5.0);
+            } else if (ragdoll.state === 'crawling') {
+              ragdoll.crawlPos.x += px;
+              ragdoll.crawlPos.z += pz;
+            } else {
+              for (const name of NODE_NAMES) {
+                ragdoll.nodes[name].pos.x += px;
+                ragdoll.nodes[name].pos.z += pz;
+                ragdoll.nodes[name].prev.x += px;
+                ragdoll.nodes[name].prev.z += pz;
+              }
+            }
+          }
+        }
+      } else {
+        if (ragdoll.state !== 'stuck') {
+          ragdoll.state = 'ragdoll';
+          ragdoll.ragdollTimer = 0;
+        }
+        punchState.camKick = 0.065;
+        playMetalHitSound();
       }
-      if (!isHeavyM1) punchState.camKick = 0.065;
-      playMetalHitSound();
 
       let anyBroke = false;
       if (targetPart) {
@@ -5144,7 +5184,7 @@
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
             const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
-            awardMasteryXp('hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
+            awardMasteryXp(isHeavyM1 ? 'heavynes' : 'hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         } else {
           spawnSparks(targetHitPos, impulseDir, targetPart.zone === 'core' ? 8 : 4);
@@ -5160,20 +5200,22 @@
         }
       }
 
-      const stepDt = Math.max(0.004, Math.min(0.033, currentFrameDt));
-      const directSpeed = 12.5; // m/s på truffet kroppsdel
+      if (!isHeavyM1) {
+        const stepDt = Math.max(0.004, Math.min(0.033, currentFrameDt));
+        const directSpeed = 12.5; // m/s på truffet kroppsdel
 
-      for (const name of NODE_NAMES) {
-        const node = ragdoll.nodes[name];
-        const distFromImpact = node.pos.distanceTo(closestNode.pos);
-        // Leddet du traff får full kraft, nærliggende ledd får litt, resten følger fysikken
-        const falloff = Math.max(0.08, Math.exp(-distFromImpact * 0.85));
-        const speed = directSpeed * falloff;
+        for (const name of NODE_NAMES) {
+          const node = ragdoll.nodes[name];
+          const distFromImpact = node.pos.distanceTo(closestNode.pos);
+          // Leddet du traff får full kraft, nærliggende ledd får litt, resten følger fysikken
+          const falloff = Math.max(0.08, Math.exp(-distFromImpact * 0.85));
+          const speed = directSpeed * falloff;
 
-        // I Verlet-fysikk gir vi hastighet ved å flytte prev bakover
-        node.prev.x -= impulseDir.x * speed * stepDt;
-        node.prev.y -= impulseDir.y * speed * stepDt;
-        node.prev.z -= impulseDir.z * speed * stepDt;
+          // I Verlet-fysikk gir vi hastighet ved å flytte prev bakover
+          node.prev.x -= impulseDir.x * speed * stepDt;
+          node.prev.y -= impulseDir.y * speed * stepDt;
+          node.prev.z -= impulseDir.z * speed * stepDt;
+        }
       }
     }
 
@@ -5943,7 +5985,7 @@
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
             const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
-            awardMasteryXp('hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
+            awardMasteryXp(isHeavyM1 ? 'heavynes' : 'hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         }
       }
@@ -6959,7 +7001,11 @@
     // --- KREFTER (Slot 3): HEAVYNES (M1 = 10 DMG / 2s CD; blokk = hender 10 DMG + alle detaljer 1 DMG; Q = Riv av 20 detaljer og kast dem!) ---
     const heavyState = {
       m1Cooldown: 0,
-      m1MaxCooldown: 2.0
+      m1MaxCooldown: 2.0,
+      strikeActive: false,
+      strikeTime: 0,
+      strikeDuration: 0.16,
+      strikeHitChecked: false
     };
 
     const heavyRipState = {
@@ -8116,6 +8162,42 @@
       slashArcMat.opacity = 0;
       saberMesh.visible = false;
 
+      // --- HEAVYNES M1: Lynraskt slag + skjermristing (ingen vanlig hånd-punch!) ---
+      if (heavyState.strikeActive) {
+        heavyState.strikeTime += dt;
+        const p = Math.min(1, heavyState.strikeTime / heavyState.strikeDuration);
+        leftArmPivot.visible = false;
+        let ox, oy, oz, rx, ry, rz;
+        if (p < 0.30) {
+          const k = p / 0.30;
+          ox = 0.34 - k * 0.24;
+          oy = -0.26 + k * 0.16;
+          oz = -0.44 - k * 0.54;
+          rx = 0.15 - k * 0.35;
+          ry = -0.18 + k * 0.38;
+          rz = 0.06 + k * 0.42;
+        } else {
+          if (!heavyState.strikeHitChecked) {
+            heavyState.strikeHitChecked = true;
+            checkPunchHit();
+          }
+          const k = (p - 0.30) / 0.70;
+          const ease = 1 - Math.pow(1 - k, 2);
+          ox = 0.10 + ease * 0.24;
+          oy = -0.10 - ease * 0.16;
+          oz = -0.98 + ease * 0.54;
+          rx = -0.20 + ease * 0.35;
+          ry = 0.20 - ease * 0.38;
+          rz = 0.48 - ease * 0.42;
+        }
+        rightArmPivot.position.set(ox, oy, oz);
+        rightArmPivot.rotation.set(rx, ry, rz);
+        if (p >= 1) {
+          heavyState.strikeActive = false;
+        }
+        return;
+      }
+
       // --- HEAVYNES Q-ANIMASJON: Strekk ut begge hender, grip delene inn i hendene, og kast dem frem! ---
       if (heavyRipState.animActive) {
         const p = Math.min(1, heavyRipState.animTime / heavyRipState.animDuration);
@@ -8445,14 +8527,26 @@
         camera.updateProjectionMatrix();
       }
 
+      let shakeX = 0;
+      let shakeY = 0;
+      let shakeRoll = 0;
+      if (punchState.shakeTimer > 0) {
+        punchState.shakeTimer = Math.max(0, punchState.shakeTimer - dt);
+        const sAmp = punchState.shakeAmp * Math.min(1, punchState.shakeTimer / 0.12);
+        shakeX = (Math.random() - 0.5) * sAmp * 1.4;
+        shakeY = (Math.random() - 0.5) * sAmp * 1.4;
+        shakeRoll = (Math.random() - 0.5) * sAmp * 0.55;
+      }
+
       camera.position.set(
-        player.pos.x,
-        player.pos.y + EYE_HEIGHT + bobOffset,
+        player.pos.x + shakeX * 0.4,
+        player.pos.y + EYE_HEIGHT + bobOffset + shakeY * 0.4,
         player.pos.z
       );
       camera.rotation.order = 'YXZ';
-      camera.rotation.y = player.yaw;
-      camera.rotation.x = player.pitch + punchState.camKick;
+      camera.rotation.y = player.yaw + shakeX * 0.35;
+      camera.rotation.x = player.pitch + punchState.camKick + shakeY * 0.35;
+      camera.rotation.z = shakeRoll;
 
       if (!slamState.active && !heavySlamState.active && !heavyHeadSmashState.active && !heavySkyKickState.active) {
         updateArms(dt, horizSpeed, isRunning);
