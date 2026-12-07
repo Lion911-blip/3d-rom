@@ -1131,7 +1131,7 @@
     function resolveSolidCollisions(pos, radius, entityHeight = 1.8) {
       for (let i = 0; i < solidColliders.length; i++) {
         const c = solidColliders[i];
-        if (pos.y >= c.maxY - 0.15 || pos.y + entityHeight <= c.minY) continue;
+        if (pos.y >= c.maxY - 0.45 || pos.y + entityHeight <= c.minY) continue;
 
         if (c.type === 'cyl') {
           const dx = pos.x - c.x;
@@ -1186,13 +1186,13 @@
       }
     }
 
-    function getGroundY(x, z) {
+    function getGroundY(x, z, currentY = Infinity) {
       // Sjekk trebrygga på Starter-øya (sør-siden, z fra 98 til 134)
+      let bestY = -6.0; // Havbunn (vannflaten er ved WATER_LEVEL = -1.2)
       if (Math.abs(x) <= 6.2 && z >= 98 && z <= 134) {
-        return 0.3;
+        bestY = 0.3;
       }
 
-      let bestY = -6.0; // Havbunn (vannflaten er ved WATER_LEVEL = -1.2)
       for (const isl of walkableIslands) {
         const d = Math.hypot(x - isl.x, z - isl.z);
         if (d <= isl.radius) {
@@ -1203,6 +1203,28 @@
           if (slopeY > bestY) bestY = slopeY;
         }
       }
+
+      // Sjekk alle hus, tak, kasser, steiner, fjell og templer så du kan stå på ALT!
+      for (let i = 0; i < solidColliders.length; i++) {
+        const c = solidColliders[i];
+        if (currentY < c.maxY - 0.55) continue;
+        if (c.type === 'cyl') {
+          if (Math.hypot(x - c.x, z - c.z) <= c.r + 0.18 && c.maxY > bestY) {
+            bestY = c.maxY;
+          }
+        } else {
+          const dx = x - c.x;
+          const dz = z - c.z;
+          const lx = dx * c.cos - dz * c.sin;
+          const lz = dx * c.sin + dz * c.cos;
+          if (Math.abs(lx) <= c.halfW + 0.18 && Math.abs(lz) <= c.halfD + 0.18 && c.maxY > bestY) {
+            bestY = c.maxY;
+          }
+        }
+      }
+
+      return bestY;
+    }
       return bestY;
     }
 
@@ -3600,7 +3622,8 @@
           name,
           pos: p.clone(),
           prev: p.clone(),
-          radius: NODE_RADII[name]
+          radius: NODE_RADII[name],
+          airPeakY: p.y
         };
         termRagdoll.getupStart[name] = p.clone();
         termRagdoll.getupTarget[name] = p.clone();
@@ -4063,6 +4086,7 @@
         for (const name of NODE_NAMES) {
           n[name].pos.copy(targetPos[name]);
           n[name].prev.copy(targetPos[name]);
+          n[name].airPeakY = n[name].pos.y;
         }
         syncTerminatorMeshes();
         updateRubberArm(dt);
@@ -4165,13 +4189,51 @@
             grabNode.pos.lerp(grabState.targetPos, 0.65);
           }
 
-          // Kollisjon med gulv, tak, hus/fjell og verdensgrenser
+          // Kollisjon med gulv, tak, hus/fjell og verdensgrenser + fallskade (2 DMG per meter på trufne brikker!)
+          const NODE_TO_ZONES = {
+            ankleL: ['footL', 'shinL'], ankleR: ['footR', 'shinR'],
+            kneeL: ['shinL', 'thighL'], kneeR: ['shinR', 'thighR'],
+            hipL: ['thighL', 'pelvis'], hipR: ['thighR', 'pelvis'],
+            pelvis: ['pelvis'], chest: ['torso'],
+            neck: ['torso', 'head'], head: ['head'],
+            shoulderL: ['armL', 'torso'], shoulderR: ['armR', 'torso'],
+            elbowL: ['armL'], elbowR: ['armR'],
+            handL: ['handL', 'armL'], handR: ['handR', 'armR']
+          };
+          let anyFallBroke = false;
+          const fallDownDir = new THREE.Vector3(0, 1, 0);
+
           for (const name of NODE_NAMES) {
             const node = n[name];
             const r = node.radius;
-            const gY = Math.max(0, getGroundY(node.pos.x, node.pos.z));
+            const gY = Math.max(0, getGroundY(node.pos.x, node.pos.z, node.pos.y));
+            if (node.pos.y > node.airPeakY) {
+              node.airPeakY = node.pos.y;
+            }
             if (node.pos.y < gY + r) {
+              const fallDist = node.airPeakY - (gY + r);
+              if (fallDist >= 1.0 && !slamState.active && !windProjState.carryingTerminator) {
+                const fallDmg = Math.round(fallDist * 2);
+                const zones = NODE_TO_ZONES[name] || ['torso'];
+                let hitPart = destructibleParts.find(
+                  p => !p.broken && zones.includes(p.zone)
+                );
+                if (!hitPart && activeTerm && activeTerm.isJungle) {
+                  hitPart = destructibleParts.find(p => !p.broken && p.zone === 'woodArmor');
+                }
+                if (hitPart) {
+                  hitPart.hp -= fallDmg;
+                  spawnSparks(node.pos, fallDownDir, 5);
+                  if (hitPart.hp <= 0) {
+                    hitPart.broken = true;
+                    hitPart.obj.visible = false;
+                    spawnDebris(hitPart.obj, fallDownDir);
+                    anyFallBroke = true;
+                  }
+                }
+              }
               node.pos.y = gY + r;
+              node.airPeakY = gY + r;
             } else if (node.pos.y > ROOM_HEIGHT - r) {
               node.pos.y = ROOM_HEIGHT - r;
             }
@@ -4180,6 +4242,13 @@
             if (node.pos.x >  HALF_W - r) node.pos.x =  HALF_W - r;
             if (node.pos.z < -HALF_D + r) node.pos.z = -HALF_D + r;
             if (node.pos.z >  HALF_D - r) node.pos.z =  HALF_D - r;
+          }
+          if (anyFallBroke) {
+            detachDisconnectedParts(fallDownDir);
+            playMetalBreakSound();
+            if (terminatorEyeGlow) {
+              terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
+            }
           }
         }
 
@@ -4467,6 +4536,27 @@
       }
 
       if (hitParts.length === 0) return;
+
+      // Terminatoren kan blokkere Sabel med armene når han står oppreist og ikke angriper -> 0 DMG!
+      const hitHandOrArm = hitParts.some(item =>
+        ['handL', 'handR', 'armL', 'armR'].includes(item.part.zone)
+      );
+      const isBlocking = (
+        ragdoll.state === 'standing' &&
+        !terminatorPoweredOff &&
+        (hasLeftArm() || hasRightArm()) &&
+        (terminatorAI.blockTimer > 0 || !terminatorAI.attackType)
+      );
+      if (ragdoll.state === 'standing' && !terminatorPoweredOff && (isBlocking || hitHandOrArm)) {
+        terminatorAI.aggro = true;
+        if (hasLeftArm() || hasRightArm()) {
+          terminatorAI.blockTimer = 0.55;
+        }
+        punchState.camKick = 0.045;
+        playBlockSound();
+        spawnSparks(hitParts[0].pos, lookDir, 10);
+        return;
+      }
 
       const impulseDir = lookDir.clone();
       impulseDir.y = Math.max(impulseDir.y, 0.15);
@@ -6576,7 +6666,7 @@
       setActiveTerminator(starterTerm);
       }
       if (e.code === 'Space' && isLocked && !e.repeat) {
-        if (!player.onGround && !player.inWater && !dashState.active && !saberRushState.active && airJumpsLeft > 0) {
+        if (!slamState.active && !player.onGround && !player.inWater && !dashState.active && !saberRushState.active && airJumpsLeft > 0) {
           airJumpsLeft -= 1;
           player.vel.y = JUMP_SPEED;
           playWhooshSound();
@@ -6836,7 +6926,10 @@
         normalDash.cooldown = Math.max(0, normalDash.cooldown - dt);
       }
 
-      if (dashState.active) {
+      if (slamState.active) {
+        // Under E (Chest Slam) på Hender er spillerens bevegelse låst!
+        player.vel.set(0, 0, 0);
+      } else if (dashState.active) {
         // Spesial-dash: flytt spilleren superraskt 10 meter mot siktet!
         const step = Math.min(dashState.distLeft, dashState.speed * dt);
         player.pos.x += dashState.dir.x * step;
@@ -6949,7 +7042,7 @@
         player.pos.z += player.vel.z * dt;
       }
 
-      const groundY = getGroundY(player.pos.x, player.pos.z);
+      const groundY = getGroundY(player.pos.x, player.pos.z, player.pos.y);
       const swimSurfaceY = WATER_LEVEL - 1.22; // Går litt ned i vannet og svømmer med hodet rett over bølgene!
       const isInWater = groundY < WATER_LEVEL - 0.15 && player.pos.y <= WATER_LEVEL - 0.15;
       player.inWater = isInWater;
