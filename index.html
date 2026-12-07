@@ -3909,6 +3909,7 @@
       }
 
       if (!bestNodeName) return false;
+      if (ragdoll.state === 'stuck') return false;
 
       // Grip lyktes! Sett Terminator automatisk i ragdoll-modus
       const grabbedPos = ragdoll.nodes[bestNodeName].pos;
@@ -5671,7 +5672,7 @@
         showToast(`Chest Slam (E) krever Hender Mastery ${CHEST_SLAM_UNLOCK_MASTERY}! (Du har Mas. ${masteryState.hands.level})`, 2.2);
         return;
       }
-      if (chokeGrab.active || slamState.active || slamState.cooldown > 0) return;
+      if (chokeGrab.active || slamState.active || slamState.cooldown > 0 || ragdoll.state === 'stuck') return;
 
       const lookDir = new THREE.Vector3();
       camera.getWorldDirection(lookDir);
@@ -5994,9 +5995,11 @@
       comboState.popTimer = 0.14;
       updateComboUI();
 
-      // Sett Terminator i kraftig ragdoll!
-      ragdoll.state = 'ragdoll';
-      ragdoll.ragdollTimer = 0;
+      // Sett Terminator i kraftig ragdoll (med mindre han sitter fast i jorda!)
+      if (ragdoll.state !== 'stuck') {
+        ragdoll.state = 'ragdoll';
+        ragdoll.ragdollTimer = 0;
+      }
       punchState.camKick = 0.14;
       playDashSmashSound();
 
@@ -6041,15 +6044,17 @@
         }
       }
 
-      // Kraftig smash-dytt på hele Terminator-kroppen
-      const stepDt = Math.max(0.004, Math.min(0.033, currentFrameDt));
-      const smashSpeed = 20.5;
-      for (const name of NODE_NAMES) {
-        const node = ragdoll.nodes[name];
-        const randBoost = 0.8 + Math.random() * 0.4;
-        node.prev.x -= impulseDir.x * smashSpeed * randBoost * stepDt;
-        node.prev.y -= impulseDir.y * smashSpeed * randBoost * stepDt;
-        node.prev.z -= impulseDir.z * smashSpeed * randBoost * stepDt;
+      // Kraftig smash-dytt på hele Terminator-kroppen (kun når han ikke sitter fast i jorda)
+      if (ragdoll.state !== 'stuck') {
+        const stepDt = Math.max(0.004, Math.min(0.033, currentFrameDt));
+        const smashSpeed = 20.5;
+        for (const name of NODE_NAMES) {
+          const node = ragdoll.nodes[name];
+          const randBoost = 0.8 + Math.random() * 0.4;
+          node.prev.x -= impulseDir.x * smashSpeed * randBoost * stepDt;
+          node.prev.y -= impulseDir.y * smashSpeed * randBoost * stepDt;
+          node.prev.z -= impulseDir.z * smashSpeed * randBoost * stepDt;
+        }
       }
 
       spawnSparks(ragdoll.nodes.chest.pos, impulseDir, 22);
@@ -6419,8 +6424,10 @@
       if (terminatorEyeGlow) {
         terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
       }
-      ragdoll.state = 'ragdoll';
-      ragdoll.ragdollTimer = 0;
+      if (ragdoll.state !== 'stuck') {
+        ragdoll.state = 'ragdoll';
+        ragdoll.ragdollTimer = 0;
+      }
       terminatorAI.aggro = true;
       terminatorAI.attackType = null;
       punchState.camKick = 0.11;
@@ -6494,8 +6501,10 @@
             }
             spawnSparks(tp.mesh.position, tmpDir, 3);
             playMetalHitSound();
-            ragdoll.state = 'ragdoll';
-            ragdoll.ragdollTimer = 0;
+            if (ragdoll.state !== 'stuck') {
+              ragdoll.state = 'ragdoll';
+              ragdoll.ragdollTimer = 0;
+            }
             scene.remove(tp.mesh);
             heavyThrownParts.splice(i, 1);
           } else {
@@ -6553,9 +6562,11 @@
       player.vel.z *= 0.25;
       player.vel.y = Math.max(player.vel.y, 2.2);
 
-      // Skru av Terminatoren i 2 sekunder og sett i ragdoll!
-      ragdoll.state = 'ragdoll';
-      ragdoll.ragdollTimer = 0;
+      // Skru av Terminatoren i 2 sekunder og sett i ragdoll (med mindre han sitter fast i jorda)!
+      if (ragdoll.state !== 'stuck') {
+        ragdoll.state = 'ragdoll';
+        ragdoll.ragdollTimer = 0;
+      }
       terminatorAI.aggro = true;
       terminatorAI.attackType = null;
       terminatorAI.stunTimer = Math.max(terminatorAI.stunTimer, 2.0);
@@ -6599,13 +6610,15 @@
         }
       }
 
-      const stepDt = Math.max(0.004, Math.min(0.033, currentFrameDt));
-      for (const name of NODE_NAMES) {
-        const node = ragdoll.nodes[name];
-        const randBoost = 0.8 + Math.random() * 0.4;
-        node.prev.x -= impulseDir.x * 16.0 * randBoost * stepDt;
-        node.prev.y -= impulseDir.y * 16.0 * randBoost * stepDt;
-        node.prev.z -= impulseDir.z * 16.0 * randBoost * stepDt;
+      if (ragdoll.state !== 'stuck') {
+        const stepDt = Math.max(0.004, Math.min(0.033, currentFrameDt));
+        for (const name of NODE_NAMES) {
+          const node = ragdoll.nodes[name];
+          const randBoost = 0.8 + Math.random() * 0.4;
+          node.prev.x -= impulseDir.x * 16.0 * randBoost * stepDt;
+          node.prev.y -= impulseDir.y * 16.0 * randBoost * stepDt;
+          node.prev.z -= impulseDir.z * 16.0 * randBoost * stepDt;
+        }
       }
       spawnSparks(ragdoll.nodes.chest.pos, impulseDir, 24);
     }
@@ -6754,8 +6767,8 @@
       windProjGroup.position.copy(windProjState.pos);
       windProjGroup.lookAt(windProjState.pos.clone().add(windProjState.dir));
 
-      // Sjekk treff på Terminatoren hvis han ikke allerede flyr med projektilet
-      if (!windProjState.carryingTerminator && activeTerm) {
+      // Sjekk treff på Terminatoren hvis han ikke allerede flyr med projektilet (kan ikke løftes hvis han sitter fast i jorda!)
+      if (!windProjState.carryingTerminator && activeTerm && ragdoll.state !== 'stuck') {
         let hit = false;
         for (const name of NODE_NAMES) {
           if (windProjState.pos.distanceTo(ragdoll.nodes[name].pos) <= 2.5 + ragdoll.nodes[name].radius) {
