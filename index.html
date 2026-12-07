@@ -5093,11 +5093,20 @@
           spawnSparks(targetHitPos, impulseDir, 6);
         }
 
-        // Heavynes M1 mot blokk: hender tar 10 DMG OG ALLE uknuste detaljer tar 1 DMG per slag + skjermristing!
+        // Heavynes M1 mot blokk: hender tar 10 DMG, alle uknuste detaljer tar 1 DMG, skjermen rister, og han dyttes 0,5m UTEN ragdoll!
         if (isHeavyM1) {
           punchState.shakeTimer = 0.24;
           punchState.shakeAmp = 0.075;
           spawnShockwave(ragdoll.basePos.x, ragdoll.basePos.z);
+          const pushLen = Math.hypot(lookDir.x, lookDir.z);
+          if (pushLen > 0.001) {
+            ragdoll.basePos.x += (lookDir.x / pushLen) * 0.5;
+            ragdoll.basePos.z += (lookDir.z / pushLen) * 0.5;
+            const clamped = clampToTerminatorIsland(ragdoll.basePos.x, ragdoll.basePos.z);
+            ragdoll.basePos.x = clamped.x;
+            ragdoll.basePos.z = clamped.z;
+            resolveSolidCollisions(ragdoll.basePos, 1.35, 5.0);
+          }
           for (const p of destructibleParts) {
             if (p.broken || p.zone === 'core' || p === blockPart) continue;
             p.hp -= 1;
@@ -5120,46 +5129,19 @@
         return; // Ingen ragdoll når han blokkerer eller du treffer hendene hans!
       }
 
-      // Ikke blokkert -> Heavynes M1 dytter 0,5m UTEN ragdoll + rister skjermen; vanlig Hender gir ragdoll!
+      // Ikke blokkert -> Sett Terminator i ragdoll (med mindre han sitter fast i gulvet!) + skjermristing på Heavynes M1
       terminatorAI.aggro = true;
       terminatorAI.attackType = null;
+      if (ragdoll.state !== 'stuck') {
+        ragdoll.state = 'ragdoll';
+        ragdoll.ragdollTimer = 0;
+      }
       if (isHeavyM1) {
         punchState.shakeTimer = 0.28;
         punchState.shakeAmp = 0.095;
         playDashSmashSound();
         spawnSparks(targetHitPos, impulseDir, 18);
-
-        // Dypp/dytt Terminatoren 0,5 meter bakover UTEN ragdoll!
-        if (ragdoll.state !== 'stuck') {
-          const pushLen = Math.hypot(lookDir.x, lookDir.z);
-          if (pushLen > 0.001) {
-            const px = (lookDir.x / pushLen) * 0.5;
-            const pz = (lookDir.z / pushLen) * 0.5;
-            if (ragdoll.state === 'standing') {
-              ragdoll.basePos.x += px;
-              ragdoll.basePos.z += pz;
-              const clamped = clampToTerminatorIsland(ragdoll.basePos.x, ragdoll.basePos.z);
-              ragdoll.basePos.x = clamped.x;
-              ragdoll.basePos.z = clamped.z;
-              resolveSolidCollisions(ragdoll.basePos, 1.35, 5.0);
-            } else if (ragdoll.state === 'crawling') {
-              ragdoll.crawlPos.x += px;
-              ragdoll.crawlPos.z += pz;
-            } else {
-              for (const name of NODE_NAMES) {
-                ragdoll.nodes[name].pos.x += px;
-                ragdoll.nodes[name].pos.z += pz;
-                ragdoll.nodes[name].prev.x += px;
-                ragdoll.nodes[name].prev.z += pz;
-              }
-            }
-          }
-        }
       } else {
-        if (ragdoll.state !== 'stuck') {
-          ragdoll.state = 'ragdoll';
-          ragdoll.ragdollTimer = 0;
-        }
         punchState.camKick = 0.065;
         playMetalHitSound();
       }
@@ -5200,9 +5182,9 @@
         }
       }
 
-      if (!isHeavyM1) {
+      if (ragdoll.state !== 'stuck') {
         const stepDt = Math.max(0.004, Math.min(0.033, currentFrameDt));
-        const directSpeed = 12.5; // m/s på truffet kroppsdel
+        const directSpeed = isHeavyM1 ? 16.5 : 12.5; // m/s på truffet kroppsdel
 
         for (const name of NODE_NAMES) {
           const node = ragdoll.nodes[name];
