@@ -3616,6 +3616,9 @@
         facingYaw: 0,
         state: 'standing',
         ragdollTimer: 0,
+        stuckPos: opts.spawnPos.clone(),
+        stuckTimer: 0,
+        stuckHits: 0,
         getupTimer: 0,
         getupDuration: 0.65,
         crawlPhase: 0,
@@ -4099,6 +4102,115 @@
           n[name].prev.copy(targetPos[name]);
           n[name].airPeakY = n[name].pos.y;
         }
+        syncTerminatorMeshes();
+        updateRubberArm(dt);
+        return;
+      }
+
+      if (ragdoll.state === 'stuck') {
+        // Terminatoren sitter fast i gulvet! Kan ikke blokkere, og må slå jorda 4 ganger for å komme seg fri!
+        const cx = ragdoll.stuckPos.x;
+        const cz = ragdoll.stuckPos.z;
+        const baseGY = Math.max(0, getGroundY(cx, cz, ragdoll.stuckPos.y));
+        const armL = hasLeftArm();
+        const armR = hasRightArm();
+
+        if (terminatorPoweredOff) {
+          groundCraterMesh.visible = true;
+          groundCraterMesh.position.set(cx, baseGY + 0.03, cz);
+          syncTerminatorMeshes();
+          updateRubberArm(dt);
+          return;
+        }
+
+        if (terminatorAI.stunTimer > 0) {
+          terminatorAI.stunTimer = Math.max(0, terminatorAI.stunTimer - dt);
+          if (terminatorAI.stunTimer === 0 && !terminatorPoweredOff) {
+            eyeMat.color.setHex(0xff1a1a);
+            eyeMat.emissiveIntensity = 2.2;
+            if (terminatorEyeGlow && countRemaining('eye') > 0) terminatorEyeGlow.intensity = 0.35;
+          }
+          groundCraterMesh.visible = true;
+          groundCraterMesh.position.set(cx, baseGY + 0.03, cz);
+          syncTerminatorMeshes();
+          updateRubberArm(dt);
+          return;
+        }
+
+        ragdoll.stuckTimer += dt;
+        const cycle = 0.90;
+        const phase = (ragdoll.stuckTimer % cycle) / cycle;
+        const yaw = ragdoll.facingYaw;
+        const cosY = Math.cos(yaw);
+        const sinY = Math.sin(yaw);
+        const setStuckNode = (name, lx, ly, lz) => {
+          const wx = cx + lx * cosY + lz * sinY;
+          const wz = cz - lx * sinY + lz * cosY;
+          n[name].pos.set(wx, baseGY + ly, wz);
+          n[name].prev.copy(n[name].pos);
+          n[name].airPeakY = n[name].pos.y;
+        };
+
+        // Kroppen sitter dypt fastklemt ned i bakken/gulvet
+        setStuckNode('pelvis',    0.00, 0.05, -0.35);
+        setStuckNode('chest',     0.00, 0.22,  0.55);
+        setStuckNode('neck',      0.00, 0.32,  0.98);
+        setStuckNode('head',      0.00, 0.42,  1.28);
+        setStuckNode('shoulderL', -0.78, 0.26, 0.65);
+        setStuckNode('shoulderR',  0.78, 0.26, 0.65);
+        setStuckNode('hipL',      -0.42, 0.04, -0.45);
+        setStuckNode('hipR',       0.42, 0.04, -0.45);
+        setStuckNode('kneeL',     -0.46, 0.02, -1.45);
+        setStuckNode('kneeR',      0.46, 0.02, -1.45);
+        setStuckNode('ankleL',    -0.48, 0.02, -2.50);
+        setStuckNode('ankleR',     0.48, 0.02, -2.50);
+
+        // Slå jorda-animasjon med armene for å befri seg!
+        const lift = phase < 0.55 ? Math.sin((phase / 0.55) * Math.PI * 0.5) : (1 - (phase - 0.55) / 0.45);
+        const slamY = 0.14 + lift * 0.95;
+        if (armL) {
+          setStuckNode('elbowL', -0.92, 0.35 + lift * 0.55, 1.05);
+          setStuckNode('handL',  -0.85, slamY, 1.48);
+        } else {
+          setStuckNode('elbowL', -0.88, 0.18, 0.25);
+          setStuckNode('handL',  -0.88, 0.14, -0.25);
+        }
+        if (armR) {
+          setStuckNode('elbowR',  0.92, 0.35 + lift * 0.55, 1.05);
+          setStuckNode('handR',   0.85, slamY, 1.48);
+        } else {
+          setStuckNode('elbowR',  0.88, 0.18, 0.25);
+          setStuckNode('handR',   0.88, 0.14, -0.25);
+        }
+
+        const expectedHits = Math.floor((ragdoll.stuckTimer + 0.12) / cycle);
+        if (expectedHits > ragdoll.stuckHits) {
+          ragdoll.stuckHits = expectedHits;
+          playMetalHitSound();
+          spawnSparks(n.chest.pos, new THREE.Vector3(0, 1, 0), 12);
+          if (ragdoll.stuckHits >= 4) {
+            // Kommer seg løs fra jorda!
+            groundCraterMesh.visible = false;
+            spawnShockwave(cx, cz);
+            if (canTerminatorStand()) {
+              ragdoll.state = 'getup';
+              ragdoll.getupTimer = 0;
+              for (const name of NODE_NAMES) ragdoll.getupStart[name].copy(n[name].pos);
+              ragdoll.facingYaw = Math.atan2(player.pos.x - cx, player.pos.z - cz);
+              const finalCenter = computeStandingPose(cx, cz, ragdoll.facingYaw, ragdoll.getupTarget);
+              ragdoll.basePos.set(finalCenter.x, 0, finalCenter.z);
+            } else {
+              ragdoll.state = 'crawling';
+              ragdoll.crawlPos.set(cx, 0, cz);
+            }
+            syncTerminatorMeshes();
+            updateRubberArm(dt);
+            return;
+          }
+        }
+
+        groundCraterMesh.visible = true;
+        groundCraterMesh.position.set(cx, baseGY + 0.03, cz);
         syncTerminatorMeshes();
         updateRubberArm(dt);
         return;
@@ -4873,12 +4985,14 @@
         return; // Ingen ragdoll når han blokkerer eller du treffer hendene hans!
       }
 
-      // Ikke blokkert -> Sett Terminator i full ragdoll-modus og nullstill 1,5s timeren
+      // Ikke blokkert -> Sett Terminator i full ragdoll-modus (med mindre han sitter fast i gulvet!)
       terminatorAI.aggro = true;
       terminatorAI.attackType = null;
-      ragdoll.state = 'ragdoll';
-      ragdoll.ragdollTimer = 0;
-      punchState.camKick = 0.065;
+      if (ragdoll.state !== 'stuck') {
+        ragdoll.state = 'ragdoll';
+        ragdoll.ragdollTimer = 0;
+      }
+      if (!isHeavyM1) punchState.camKick = 0.065;
       playMetalHitSound();
 
       let anyBroke = false;
@@ -4906,8 +5020,7 @@
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
             const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
-            const mKey = isHeavyM1 ? 'heavynes' : 'hands';
-            awardMasteryXp(mKey, activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
+            awardMasteryXp('hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         } else {
           spawnSparks(targetHitPos, impulseDir, targetPart.zone === 'core' ? 8 : 4);
@@ -5062,9 +5175,12 @@
         bfESubEl.textContent = '50m • 5 DMG/m';
         bfSkillE.classList.toggle('locked', masteryState.saber.level < WIND_SLASH_UNLOCK_MASTERY);
       } else {
+        bfSkillE.style.display = 'flex';
         bfQNameEl.textContent = 'Rip & Throw';
         bfQSubEl.textContent = '20 deler • 1 DMG/treff';
-        bfSkillE.style.display = 'none';
+        bfENameEl.textContent = 'Ground Crush';
+        bfESubEl.textContent = '30x9 DMG • Fast i gulv';
+        bfSkillE.classList.remove('locked');
       }
     }
 
@@ -5691,8 +5807,7 @@
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
             const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
-            const mKey = isHeavyM1 ? 'heavynes' : 'hands';
-            awardMasteryXp(mKey, activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
+            awardMasteryXp('hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         }
       }
@@ -5731,15 +5846,15 @@
       if (slamState.readyFlashTimer > 0) {
         slamState.readyFlashTimer = Math.max(0, slamState.readyFlashTimer - dt);
       }
-      const isHands = (weaponState.equippedSlot === 1);
-      const isLockedSkill = isHands
+      const slot = weaponState.equippedSlot;
+      const isLockedSkill = (slot === 1)
         ? (masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY)
-        : (masteryState.saber.level < WIND_SLASH_UNLOCK_MASTERY);
+        : (slot === 2 ? (masteryState.saber.level < WIND_SLASH_UNLOCK_MASTERY) : false);
       bfSkillE.classList.toggle('locked', isLockedSkill);
 
-      const activeECd = isHands ? slamState.cooldown : windProjState.cooldown;
-      const activeEMaxCd = isHands ? slamState.maxCooldown : windProjState.maxCooldown;
-      const activeEReadyFlash = isHands ? slamState.readyFlashTimer : windProjState.readyFlashTimer;
+      const activeECd = slot === 1 ? slamState.cooldown : (slot === 2 ? windProjState.cooldown : heavySlamState.cooldown);
+      const activeEMaxCd = slot === 1 ? slamState.maxCooldown : (slot === 2 ? windProjState.maxCooldown : heavySlamState.maxCooldown);
+      const activeEReadyFlash = slot === 1 ? slamState.readyFlashTimer : (slot === 2 ? windProjState.readyFlashTimer : heavySlamState.readyFlashTimer);
 
       const onCd = !isLockedSkill && activeECd > 0;
       bfSkillE.classList.toggle('on-cd', onCd);
@@ -6005,6 +6120,217 @@
           : qCd.toFixed(1);
       } else {
         bfQCdFill.style.height = '0%';
+      }
+    }
+
+    // --- KREFTER HEAVYNES SKILL E: Ground Crush (Legg ned med hånda -> hopp høyt -> smash hardt: 30x9 DMG + fast i gulvet!) ---
+    const groundCraterMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 2.25, 24),
+      new THREE.MeshBasicMaterial({ color: 0x1c1917, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+    );
+    groundCraterMesh.rotation.x = -Math.PI / 2;
+    groundCraterMesh.visible = false;
+    scene.add(groundCraterMesh);
+
+    const heavySlamState = {
+      active: false,
+      time: 0,
+      duration: 1.08,
+      impacted: false,
+      cooldown: 0,
+      maxCooldown: 14.0,
+      readyFlashTimer: 0,
+      playerStartPos: new THREE.Vector3(),
+      pinCenter: new THREE.Vector3(),
+      pinYaw: 0,
+      startNodes: {},
+      pinnedNodes: {}
+    };
+    for (const name of NODE_NAMES) {
+      heavySlamState.startNodes[name] = new THREE.Vector3();
+      heavySlamState.pinnedNodes[name] = new THREE.Vector3();
+    }
+
+    function triggerHeavyGroundCrush() {
+      if (weaponState.equippedSlot !== 3) return;
+      if (chokeGrab.active || heavySlamState.active || heavySlamState.cooldown > 0 || !activeTerm) return;
+
+      const lookDir = new THREE.Vector3();
+      camera.getWorldDirection(lookDir);
+      const checkCenter = camera.position.clone().addScaledVector(lookDir, 1.8);
+
+      let inRange = false;
+      for (const name of NODE_NAMES) {
+        const node = ragdoll.nodes[name];
+        if (checkCenter.distanceTo(node.pos) <= 2.4 + node.radius) {
+          inRange = true;
+          break;
+        }
+      }
+      if (!inRange && ragdoll.state === 'standing') {
+        const dFlat = Math.hypot(checkCenter.x - ragdoll.basePos.x, checkCenter.z - ragdoll.basePos.z);
+        if (dFlat <= 3.0 && checkCenter.y < 5.2) inRange = true;
+      }
+      if (!inRange) {
+        showToast('Kom nærmere Terminatoren for Ground Crush (E)!', 2.0);
+        return;
+      }
+
+      releaseGrab();
+      heavySlamState.active = true;
+      heavySlamState.time = 0;
+      heavySlamState.impacted = false;
+      heavySlamState.cooldown = heavySlamState.maxCooldown;
+      heavySlamState.playerStartPos.copy(player.pos);
+
+      const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).normalize();
+      const pinX = Math.max(-HALF_W + 3.2, Math.min(HALF_W - 3.2, player.pos.x + fwd.x * 2.3));
+      const pinZ = Math.max(-HALF_D + 3.2, Math.min(HALF_D - 3.2, player.pos.z + fwd.z * 2.3));
+      const pinY = Math.max(0, getGroundY(pinX, pinZ, player.pos.y));
+      heavySlamState.pinCenter.set(pinX, pinY, pinZ);
+      heavySlamState.pinYaw = Math.atan2(player.pos.x - pinX, player.pos.z - pinZ);
+
+      const cosY = Math.cos(heavySlamState.pinYaw);
+      const sinY = Math.sin(heavySlamState.pinYaw);
+      const pinOffsets = {
+        head:      [0, 0.30,  1.45], neck:      [0, 0.25,  1.12],
+        chest:     [0, 0.34,  0.65], pelvis:    [0, 0.28, -0.35],
+        shoulderL: [-0.82, 0.26, 0.72], shoulderR: [0.82, 0.26, 0.72],
+        elbowL:    [-0.95, 0.20, 0.20], elbowR:    [0.95, 0.20, 0.20],
+        handL:     [-0.95, 0.16, -0.35], handR:    [0.95, 0.16, -0.35],
+        hipL:      [-0.44, 0.24, -0.45], hipR:     [0.44, 0.24, -0.45],
+        kneeL:     [-0.48, 0.20, -1.55], kneeR:    [0.48, 0.20, -1.55],
+        ankleL:    [-0.50, 0.20, -2.65], ankleR:   [0.50, 0.20, -2.65]
+      };
+      for (const name of NODE_NAMES) {
+        heavySlamState.startNodes[name].copy(ragdoll.nodes[name].pos);
+        const [lx, ly, lz] = pinOffsets[name];
+        const wx = pinX + lx * cosY + lz * sinY;
+        const wz = pinZ - lx * sinY + lz * cosY;
+        heavySlamState.pinnedNodes[name].set(wx, pinY + ly, wz);
+      }
+
+      terminatorAI.aggro = true;
+      terminatorAI.attackType = null;
+      playRubberGrabSound();
+    }
+
+    function executeHeavyGroundCrushImpact() {
+      heavySlamState.impacted = true;
+      const c = heavySlamState.pinCenter;
+      spawnShockwave(c.x, c.z);
+      spawnSparks(ragdoll.nodes.chest.pos, new THREE.Vector3(0, 1, 0), 34);
+      punchState.camKick = 0.22;
+      playDashSmashSound();
+      playMetalBreakSound();
+
+      // 30 tilfeldige uknuste brikker får 9 DMG hver (utenom energikjernen)
+      const candidates = destructibleParts.filter(p => !p.broken && p.zone !== 'core');
+      for (let i = candidates.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = candidates[i];
+        candidates[i] = candidates[j];
+        candidates[j] = tmp;
+      }
+
+      const hitCount = Math.min(30, candidates.length);
+      const upDir = new THREE.Vector3(0, 1, 0);
+      let anyBroke = false;
+      for (let i = 0; i < hitCount; i++) {
+        const p = candidates[i];
+        p.hp -= 9;
+        if (p.hp <= 0) {
+          p.broken = true;
+          p.obj.visible = false;
+          spawnDebris(p.obj, upDir);
+          anyBroke = true;
+        }
+      }
+      if (anyBroke) {
+        detachDisconnectedParts(upDir);
+        if (terminatorEyeGlow) {
+          terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
+        }
+      }
+
+      // Sett Terminatoren fast i gulvet!
+      ragdoll.state = 'stuck';
+      ragdoll.stuckPos.copy(c);
+      ragdoll.stuckTimer = 0;
+      ragdoll.stuckHits = 0;
+      ragdoll.facingYaw = heavySlamState.pinYaw;
+    }
+
+    function updateHeavyGroundCrush(dt) {
+      if (heavySlamState.cooldown > 0) {
+        const wasOnCd = heavySlamState.cooldown > 0;
+        heavySlamState.cooldown = Math.max(0, heavySlamState.cooldown - dt);
+        if (heavySlamState.cooldown === 0 && wasOnCd) {
+          heavySlamState.readyFlashTimer = 0.45;
+        }
+      }
+      if (heavySlamState.readyFlashTimer > 0) {
+        heavySlamState.readyFlashTimer = Math.max(0, heavySlamState.readyFlashTimer - dt);
+      }
+
+      if (!heavySlamState.active) return;
+
+      heavySlamState.time += dt;
+      const t = heavySlamState.time;
+      const n = ragdoll.nodes;
+      const basePos = heavySlamState.playerStartPos;
+      const c = heavySlamState.pinCenter;
+
+      if (t < 0.38) {
+        // Fase 1: Legg Terminatoren flatt ned i gulvet med hånda!
+        const k = t / 0.38;
+        const ease = k * k * (3 - 2 * k);
+        for (const name of NODE_NAMES) {
+          n[name].pos.lerpVectors(heavySlamState.startNodes[name], heavySlamState.pinnedNodes[name], ease);
+          n[name].prev.copy(n[name].pos);
+        }
+        player.pos.copy(basePos);
+        rightArmPivot.position.set(0.28, -0.22 - ease * 0.14, -0.46 - ease * 0.36);
+        rightArmPivot.rotation.set(0.18 - ease * 0.55, -0.15, 0.05);
+        leftArmPivot.visible = false;
+      } else if (t < 0.78) {
+        // Fase 2: Hopp høyt opp i lufta over den nedlagte Terminatoren!
+        const k = (t - 0.38) / 0.40;
+        const ease = 1 - Math.pow(1 - k, 2);
+        if (k < 0.08) playWhooshSound();
+        player.pos.x = basePos.x + (c.x - basePos.x) * ease * 0.45;
+        player.pos.z = basePos.z + (c.z - basePos.z) * ease * 0.45;
+        player.pos.y = basePos.y + ease * 6.2;
+        leftArmPivot.visible = true;
+        rightArmPivot.position.set(0.32, -0.10 + ease * 0.16, -0.52);
+        rightArmPivot.rotation.set(0.65, -0.12, -0.15);
+        leftArmPivot.position.set(-0.32, -0.10 + ease * 0.16, -0.52);
+        leftArmPivot.rotation.set(0.65, 0.12, 0.15);
+      } else {
+        // Fase 3: Smash knallhardt ned på Terminatoren!
+        const k = Math.min(1, (t - 0.78) / 0.28);
+        const ease = k * k;
+        const landY = Math.max(0, getGroundY(basePos.x, basePos.z, basePos.y));
+        player.pos.x = basePos.x + (c.x - basePos.x) * (0.45 * (1 - ease));
+        player.pos.z = basePos.z + (c.z - basePos.z) * (0.45 * (1 - ease));
+        player.pos.y = (basePos.y + 6.2) * (1 - ease) + landY * ease;
+        leftArmPivot.visible = true;
+        rightArmPivot.position.set(0.24, -0.18 - ease * 0.16, -0.68 - ease * 0.18);
+        rightArmPivot.rotation.set(-0.55, -0.10, 0.15);
+        leftArmPivot.position.set(-0.24, -0.18 - ease * 0.16, -0.68 - ease * 0.18);
+        leftArmPivot.rotation.set(-0.55, 0.10, -0.15);
+
+        if (k >= 1 && !heavySlamState.impacted) {
+          executeHeavyGroundCrushImpact();
+        }
+      }
+
+      syncTerminatorMeshes();
+
+      if (t >= heavySlamState.duration) {
+        if (!heavySlamState.impacted) executeHeavyGroundCrushImpact();
+        heavySlamState.active = false;
+        player.vel.set(0, 0, 0);
       }
     }
 
@@ -6735,6 +7061,9 @@
       heavyRipState.cooldown = 0;
       heavyRipState.animActive = false;
       heavyRipState.animTime = 0;
+      heavySlamState.cooldown = 0;
+      heavySlamState.active = false;
+      groundCraterMesh.visible = false;
       for (const tp of heavyThrownParts) scene.remove(tp.mesh);
       heavyThrownParts.length = 0;
       equipWeaponSlot(1);
@@ -6875,6 +7204,9 @@
 
       ragdoll.state = 'standing';
       ragdoll.ragdollTimer = 0;
+      ragdoll.stuckHits = 0;
+      ragdoll.stuckTimer = 0;
+      groundCraterMesh.visible = false;
       ragdoll.noFallDamage = false;
       ragdoll.basePos.copy(targetTerm.spawnPos);
       ragdoll.crawlPos.copy(targetTerm.spawnPos);
@@ -6918,6 +7250,7 @@
       }
       if (e.code === 'KeyE' && isLocked) {
         if (weaponState.equippedSlot === 2) triggerSaberWindSlash();
+        else if (weaponState.equippedSlot === 3) triggerHeavyGroundCrush();
         else triggerChestSlam();
       }
       if (e.code === 'KeyF' && isLocked) {
@@ -6946,7 +7279,7 @@
       setActiveTerminator(starterTerm);
       }
       if (e.code === 'Space' && isLocked && !e.repeat) {
-        if (!slamState.active && !player.onGround && !player.inWater && !dashState.active && !saberRushState.active && airJumpsLeft > 0) {
+        if (!slamState.active && !heavySlamState.active && !player.onGround && !player.inWater && !dashState.active && !saberRushState.active && airJumpsLeft > 0) {
           airJumpsLeft -= 1;
           player.vel.y = JUMP_SPEED;
           playWhooshSound();
@@ -7247,8 +7580,8 @@
         normalDash.cooldown = Math.max(0, normalDash.cooldown - dt);
       }
 
-      if (slamState.active) {
-        // Under E (Chest Slam) på Hender er spillerens bevegelse låst!
+      if (slamState.active || heavySlamState.active) {
+        // Under E (Chest Slam / Ground Crush) er spillerens bevegelse låst!
         player.vel.set(0, 0, 0);
       } else if (dashState.active) {
         // Spesial-dash: flytt spilleren superraskt 10 meter mot siktet!
@@ -7467,7 +7800,7 @@
       camera.rotation.y = player.yaw;
       camera.rotation.x = player.pitch + punchState.camKick;
 
-      if (!slamState.active) {
+      if (!slamState.active && !heavySlamState.active) {
         updateArms(dt, horizSpeed, isRunning);
       }
     }
@@ -7495,10 +7828,11 @@
 
         updateSeaWorld(dt);
         updatePlayer(dt);
-        if (!slamState.active || slamState.slammed) {
+        if ((!slamState.active || slamState.slammed) && !heavySlamState.active) {
           updateTerminatorPhysics(dt);
         }
         updateChestSlam(dt);
+        updateHeavyGroundCrush(dt);
         updateWindProjectile(dt);
         updateHeavyThrownParts(dt);
         updateDebrisAndSparks(dt);
