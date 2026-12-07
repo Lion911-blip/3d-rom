@@ -3695,6 +3695,7 @@
         coreGlowMat: termCoreMat,
         eyeGlow: termEyeGlow,
         poweredOff: false,
+        headLeakTimer: 0,
         ai: {
           aggro: false,
           walkPhase: 0,
@@ -3946,9 +3947,49 @@
       playRubberReleaseSound();
     }
 
+    function getDetachedHeadForActive() {
+      if (!activeTerm) return null;
+      return persistentDroppedHeads.find(h => h.termId === activeTerm.id) || null;
+    }
+
     // --- Fysikk-oppdatering for Terminator (vanlig jordgravitasjon + ragdoll + reise seg opp) ---
     function updateTerminatorPhysics(dt) {
       const n = ragdoll.nodes;
+
+      // Hvis minst 1 detalj på hodet er ødelagt -> energikjernen tar 0,5 DMG hvert 3. sekund!
+      if (!terminatorPoweredOff && activeTerm) {
+        const hasDamagedHead = destructibleParts.some(p => p.broken && (p.zone === 'head' || p.zone === 'eye'));
+        if (hasDamagedHead) {
+          activeTerm.headLeakTimer += dt;
+          while (activeTerm.headLeakTimer >= 3.0) {
+            activeTerm.headLeakTimer -= 3.0;
+            const corePart = destructibleParts.find(p => !p.broken && p.zone === 'core');
+            if (corePart) {
+              corePart.hp -= 0.5;
+              spawnSparks(n.chest.pos, new THREE.Vector3(0, 1, 0), 3);
+              if (corePart.hp <= 0) {
+                corePart.broken = true;
+                corePart.obj.visible = false;
+                terminatorPoweredOff = true;
+                activeTerm.poweredOff = true;
+                playShutdownSound();
+                spawnDebris(corePart.obj, new THREE.Vector3(0, 1, 0));
+                spawnSparks(n.chest.pos, new THREE.Vector3(0, 1, 0), 24);
+                eyeMat.emissiveIntensity = 0.0;
+                eyeMat.color.setHex(0x2a0808);
+                coreGlowMat.emissiveIntensity = 0.0;
+                if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
+                const questDone = checkQuestCompletion(activeTerm.id);
+                const mKey = weaponState.equippedSlot === 2 ? 'saber' : (weaponState.equippedSlot === 3 ? 'heavynes' : 'hands');
+                awardMasteryXp(mKey, activeTerm.masteryXp, questDone);
+                break;
+              }
+            }
+          }
+        } else {
+          activeTerm.headLeakTimer = 0;
+        }
+      }
 
       if (terminatorPoweredOff || countRemaining('core') === 0) {
         terminatorPoweredOff = true;
@@ -3988,8 +4029,57 @@
         if (terminatorAI.blockTimer > 0) terminatorAI.blockTimer = Math.max(0, terminatorAI.blockTimer - dt);
 
         let isWalking = false;
+        const detachedHead = getDetachedHeadForActive();
 
-        if (terminatorAI.aggro) {
+        if (detachedHead) {
+          // Når hodet er slått av: Går KUN mot hodet sitt for å sette det på plass med klang (ingen blokk, ingen slag!)
+          terminatorAI.attackType = null;
+          terminatorAI.blockTimer = 0;
+          const dxH = detachedHead.mesh.position.x - ragdoll.basePos.x;
+          const dzH = detachedHead.mesh.position.z - ragdoll.basePos.z;
+          const distH = Math.hypot(dxH, dzH);
+
+          const desiredYaw = Math.atan2(dxH, dzH);
+          let diffYaw = desiredYaw - ragdoll.facingYaw;
+          while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+          while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+          ragdoll.facingYaw += Math.sign(diffYaw) * Math.min(Math.abs(diffYaw), dt * 5.0);
+
+          if (distH <= 1.65) {
+            // Setter hodet på plass med metallisk klang!
+            scene.remove(detachedHead.mesh);
+            const hIdx = persistentDroppedHeads.indexOf(detachedHead);
+            if (hIdx >= 0) persistentDroppedHeads.splice(hIdx, 1);
+
+            if (detachedHead.snapshot) {
+              for (const snap of detachedHead.snapshot) {
+                if (!snap.wasBroken) {
+                  snap.part.broken = false;
+                  snap.part.hp = snap.prevHp;
+                  snap.part.obj.visible = true;
+                }
+              }
+            }
+            if (terminatorEyeGlow) {
+              terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
+            }
+            playMetalHitSound();
+            playBlockSound();
+            spawnSparks(n.head.pos, new THREE.Vector3(0, 1, 0), 16);
+          } else {
+            const walkSpeed = 4.6;
+            const nx = dxH / Math.max(0.001, distH);
+            const nz = dzH / Math.max(0.001, distH);
+            ragdoll.basePos.x += nx * walkSpeed * dt;
+            ragdoll.basePos.z += nz * walkSpeed * dt;
+            const clamped = clampToTerminatorIsland(ragdoll.basePos.x, ragdoll.basePos.z);
+            ragdoll.basePos.x = clamped.x;
+            ragdoll.basePos.z = clamped.z;
+            resolveSolidCollisions(ragdoll.basePos, 1.35, 5.0);
+            terminatorAI.walkPhase += dt * 7.5;
+            isWalking = true;
+          }
+        } else if (terminatorAI.aggro) {
           // Snu jevnt mot spilleren
           const desiredYaw = Math.atan2(dxP, dzP);
           let diffYaw = desiredYaw - ragdoll.facingYaw;
@@ -4462,10 +4552,13 @@
         const armL = hasLeftArm();
         const armR = hasRightArm();
         const canCrawl = armL || armR;
+        const crawlDetachedHead = getDetachedHeadForActive();
+        const crawlTargetX = crawlDetachedHead ? crawlDetachedHead.mesh.position.x : player.pos.x;
+        const crawlTargetZ = crawlDetachedHead ? crawlDetachedHead.mesh.position.z : player.pos.z;
 
-        // Snu sakte mot spilleren (hvis hodet/øynene fortsatt fungerer)
-        if (canCrawl && hasHeadTracking()) {
-          const desiredYaw = Math.atan2(player.pos.x - ragdoll.crawlPos.x, player.pos.z - ragdoll.crawlPos.z);
+        // Snu sakte mot målet (hodet sitt hvis det er av, ellers spilleren)
+        if (canCrawl && (crawlDetachedHead || hasHeadTracking())) {
+          const desiredYaw = Math.atan2(crawlTargetX - ragdoll.crawlPos.x, crawlTargetZ - ragdoll.crawlPos.z);
           let diffYaw = desiredYaw - ragdoll.facingYaw;
           while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
           while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
@@ -4478,9 +4571,32 @@
         const rightZ = -Math.sin(ragdoll.facingYaw);
 
         const distToPlayer = Math.hypot(player.pos.x - ragdoll.crawlPos.x, player.pos.z - ragdoll.crawlPos.z);
+        if (crawlDetachedHead) {
+          const distToHead = Math.hypot(crawlTargetX - ragdoll.crawlPos.x, crawlTargetZ - ragdoll.crawlPos.z);
+          if (distToHead <= 1.85) {
+            scene.remove(crawlDetachedHead.mesh);
+            const hIdx = persistentDroppedHeads.indexOf(crawlDetachedHead);
+            if (hIdx >= 0) persistentDroppedHeads.splice(hIdx, 1);
+            if (crawlDetachedHead.snapshot) {
+              for (const snap of crawlDetachedHead.snapshot) {
+                if (!snap.wasBroken) {
+                  snap.part.broken = false;
+                  snap.part.hp = snap.prevHp;
+                  snap.part.obj.visible = true;
+                }
+              }
+            }
+            if (terminatorEyeGlow) {
+              terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
+            }
+            playMetalHitSound();
+            playBlockSound();
+            spawnSparks(n.head.pos, new THREE.Vector3(0, 1, 0), 16);
+          }
+        }
 
-        // --- HALS-GREP: Hvis han har mistet minst én fot, har BEGGE armer igjen, og kommer tett innpå deg! ---
-        if (!chokeGrab.active && armL && armR && !terminatorPoweredOff && terminatorAI.stunTimer <= 0 && distToPlayer <= 2.45 && player.pos.y < 1.5) {
+        // --- HALS-GREP: Hvis han har mistet minst én fot, har BEGGE armer igjen, og kommer tett innpå deg (aldri mens han henter hodet!) ---
+        if (!crawlDetachedHead && !chokeGrab.active && armL && armR && !terminatorPoweredOff && terminatorAI.stunTimer <= 0 && distToPlayer <= 2.45 && player.pos.y < 1.5) {
           chokeGrab.active = true;
           chokeGrab.hits = 0;
           chokeGrab.dmgTimer = 0;
@@ -4698,10 +4814,11 @@
       const isBlocking = (
         ragdoll.state === 'standing' &&
         !terminatorPoweredOff &&
+        !getDetachedHeadForActive() &&
         (hasLeftArm() || hasRightArm()) &&
         (terminatorAI.blockTimer > 0 || !terminatorAI.attackType)
       );
-      if (ragdoll.state === 'standing' && !terminatorPoweredOff && (isBlocking || hitHandOrArm)) {
+      if (ragdoll.state === 'standing' && !terminatorPoweredOff && !getDetachedHeadForActive() && (isBlocking || hitHandOrArm)) {
         terminatorAI.aggro = true;
         if (hasLeftArm() || hasRightArm()) {
           terminatorAI.blockTimer = 0.55;
@@ -4917,11 +5034,12 @@
       const isBlocking = (
         ragdoll.state === 'standing' &&
         !terminatorPoweredOff &&
+        !getDetachedHeadForActive() &&
         (hasLeftArm() || hasRightArm()) &&
         (terminatorAI.blockTimer > 0 || !terminatorAI.attackType)
       );
 
-      if (ragdoll.state === 'standing' && !terminatorPoweredOff && (isBlocking || hitHandOrArm)) {
+      if (ragdoll.state === 'standing' && !terminatorPoweredOff && !getDetachedHeadForActive() && (isBlocking || hitHandOrArm)) {
         terminatorAI.aggro = true;
         if (hasLeftArm() || hasRightArm()) {
           terminatorAI.blockTimer = 0.55;
@@ -6225,7 +6343,14 @@
         (Math.random() - 0.5) * 14,
         (Math.random() - 0.5) * 14
       );
-      persistentDroppedHeads.push({ mesh: droppedHead, vel, angVel, termId: activeTerm.id });
+      // Ta vare på hvilke hode-detaljer som var hele før hodet falt av, så han kan sette dem på plass igjen!
+      const headSnapshot = [];
+      for (const p of destructibleParts) {
+        if (p.zone === 'head' || p.zone === 'eye' || p.obj.parent === headMesh) {
+          headSnapshot.push({ part: p, wasBroken: p.broken, prevHp: p.hp });
+        }
+      }
+      persistentDroppedHeads.push({ mesh: droppedHead, vel, angVel, termId: activeTerm.id, snapshot: headSnapshot });
 
       // Merk alle hode- og øyedeler som ødelagt på selve Terminator-kroppen
       for (const p of destructibleParts) {
@@ -7437,6 +7562,7 @@
       releaseGrab();
       terminatorPoweredOff = false;
       targetTerm.poweredOff = false;
+      targetTerm.headLeakTimer = 0;
       eyeMat.color.setHex(0xff1a1a);
       eyeMat.emissiveIntensity = 2.2;
       coreGlowMat.emissiveIntensity = 0.9;
