@@ -933,6 +933,10 @@
       <div class="slot-num">2</div>
       <div class="slot-name">Sabel</div>
     </div>
+    <div class="hotbar-slot" id="slot-3">
+      <div class="slot-num">3</div>
+      <div class="slot-name">Heavynes</div>
+    </div>
   </div>
 
   <div id="choke-prompt">
@@ -2685,10 +2689,10 @@
     slashArcMesh.position.set(0, -0.05, -1.05);
     camera.add(slashArcMesh);
 
-    // Våpen-inventory (starter med bare 1: Hender; Sabel låses opp på 2 etter kjøp for 1000$!)
+    // Våpen-inventory (1: Hender, 2: Sabel (1000$), 3: Krefter – Heavynes)
     const weaponState = {
-      equippedSlot: 1,       // 1 = Hender, 2 = Sabel
-      owned: { 1: true, 2: false },
+      equippedSlot: 1,       // 1 = Hender, 2 = Sabel, 3 = Heavynes
+      owned: { 1: true, 2: false, 3: true },
       slashActive: false,
       slashTime: 0,
       slashDuration: 0.34,
@@ -2730,6 +2734,15 @@
           weaponState.slashDir = -weaponState.slashDir;
           playSwordSlashSound();
         }
+        return;
+      }
+
+      // Hvis du bruker Heavynes (slot 3): tungt M1-slag med 2 sekunders cooldown!
+      if (weaponState.equippedSlot === 3) {
+        if (heavyState.m1Cooldown > 0) return;
+        heavyState.m1Cooldown = heavyState.m1MaxCooldown;
+        startHandPunch('right');
+        punchState.nextHand = 'right';
         return;
       }
 
@@ -4710,12 +4723,19 @@
 
       if (hitNodes.length === 0) return;
 
-      // TREFF! Oppdater kombo-telleren (+1 DMG for hver 10. kombo: 10=+1, 20=+2, 30=+3 osv.)
-      comboState.count += 1;
-      comboState.timer = comboState.maxTime;
-      comboState.popTimer = 0.1;
-      updateComboUI();
-      const punchDamage = 1 + Math.floor(comboState.count / 10);
+      const isHeavyM1 = (weaponState.equippedSlot === 3);
+      let punchDamage;
+      if (isHeavyM1) {
+        punchDamage = 10;
+        punchState.camKick = 0.095;
+      } else {
+        // TREFF! Oppdater kombo-telleren (+1 DMG for hver 10. kombo: 10=+1, 20=+2, 30=+3 osv.)
+        comboState.count += 1;
+        comboState.timer = comboState.maxTime;
+        comboState.popTimer = 0.1;
+        updateComboUI();
+        punchDamage = 1 + Math.floor(comboState.count / 10);
+      }
 
       // Slagkraft-retning
       const impulseDir = lookDir.clone();
@@ -4723,7 +4743,7 @@
       impulseDir.normalize();
 
       // 100 KOMBO PÅ HENDER: Ødelegg ALL tre-armor på Jungel-Terminatoren momentalt!
-      if (comboState.count >= 100 && activeTerm && activeTerm.isJungle) {
+      if (!isHeavyM1 && comboState.count >= 100 && activeTerm && activeTerm.isJungle) {
         const intactWood = destructibleParts.filter(p => !p.broken && p.zone === 'woodArmor');
         if (intactWood.length > 0) {
           for (const wp of intactWood) {
@@ -4813,16 +4833,41 @@
           }
         }
 
+        let blockAnyBroke = false;
         if (blockPart) {
           blockPart.hp -= punchDamage;
           if (blockPart.hp <= 0) {
             blockPart.broken = true;
             blockPart.obj.visible = false;
             spawnDebris(blockPart.obj, impulseDir);
-            detachDisconnectedParts(impulseDir);
-            playMetalBreakSound();
+            blockAnyBroke = true;
           } else {
             spawnSparks(targetHitPos, impulseDir, 6);
+          }
+        } else {
+          spawnSparks(targetHitPos, impulseDir, 6);
+        }
+
+        // Heavynes M1 mot blokk: hender tar 10 DMG OG ALLE uknuste detaljer tar 1 DMG per slag!
+        if (isHeavyM1) {
+          spawnShockwave(ragdoll.basePos.x, ragdoll.basePos.z);
+          for (const p of destructibleParts) {
+            if (p.broken || p.zone === 'core' || p === blockPart) continue;
+            p.hp -= 1;
+            if (p.hp <= 0) {
+              p.broken = true;
+              p.obj.visible = false;
+              spawnDebris(p.obj, impulseDir);
+              blockAnyBroke = true;
+            }
+          }
+        }
+
+        if (blockAnyBroke) {
+          detachDisconnectedParts(impulseDir);
+          playMetalBreakSound();
+          if (terminatorEyeGlow) {
+            terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
           }
         }
         return; // Ingen ragdoll når han blokkerer eller du treffer hendene hans!
@@ -4861,7 +4906,8 @@
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
             const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
-            awardMasteryXp('hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
+            const mKey = isHeavyM1 ? 'heavynes' : 'hands';
+            awardMasteryXp(mKey, activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         } else {
           spawnSparks(targetHitPos, impulseDir, targetPart.zone === 'core' ? 8 : 4);
@@ -4944,6 +4990,7 @@
     const hotbarEl = document.getElementById('hotbar');
     const slot1El = document.getElementById('slot-1');
     const slot2El = document.getElementById('slot-2');
+    const slot3El = document.getElementById('slot-3');
     const bfSkillHud = document.getElementById('bf-skill-hud');
     const bfMasteryBox = document.getElementById('bf-mastery-box');
     const bfMasteryWeaponEl = document.getElementById('bf-mastery-weapon');
@@ -4971,6 +5018,7 @@
     const masteryState = {
       hands: { level: 0, xp: 0 },
       saber: { level: 0, xp: 0 },
+      heavynes: { level: 0, xp: 0 },
       flashTimer: 0
     };
 
@@ -4979,9 +5027,9 @@
     }
 
     function updateMasteryUI() {
-      const isHands = weaponState.equippedSlot === 1;
-      const key = isHands ? 'hands' : 'saber';
-      const label = isHands ? 'Hender Mastery' : 'Sabel Mastery';
+      const slot = weaponState.equippedSlot;
+      const key = slot === 1 ? 'hands' : (slot === 2 ? 'saber' : 'heavynes');
+      const label = slot === 1 ? 'Hender Mastery' : (slot === 2 ? 'Sabel Mastery' : 'Heavynes Mastery');
       const m = masteryState[key];
 
       bfMasteryWeaponEl.textContent = label;
@@ -4997,27 +5045,33 @@
         bfMasteryXpTextEl.textContent = `${m.xp} / ${needed} XP`;
       }
 
-      // Vis våpen-spesifikke skills i Blox Fruits-baren (både Hender og Sabel!)
+      // Vis våpen-spesifikke skills i Blox Fruits-baren!
       bfSkillBar.style.display = 'flex';
-      if (isHands) {
+      if (slot === 1) {
+        bfSkillE.style.display = 'flex';
         bfQNameEl.textContent = 'Dash Smash';
         bfQSubEl.textContent = '10m • 10x10 DMG';
         bfENameEl.textContent = 'Chest Slam';
         bfESubEl.textContent = '1m • 5 DMG Alle';
         bfSkillE.classList.toggle('locked', masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY);
-      } else {
+      } else if (slot === 2) {
+        bfSkillE.style.display = 'flex';
         bfQNameEl.textContent = 'Slash Rush';
         bfQSubEl.textContent = '20m • 20x2 DMG • 2s Av';
         bfENameEl.textContent = 'Wind Slash';
         bfESubEl.textContent = '50m • 5 DMG/m';
         bfSkillE.classList.toggle('locked', masteryState.saber.level < WIND_SLASH_UNLOCK_MASTERY);
+      } else {
+        bfQNameEl.textContent = 'Rip & Throw';
+        bfQSubEl.textContent = '20 deler • 1 DMG/treff';
+        bfSkillE.style.display = 'none';
       }
     }
 
     function awardMasteryXp(weaponKey, amount = MASTERY_KILL_XP, questJustCompleted = false) {
       const m = masteryState[weaponKey];
       if (!m) return;
-      const label = weaponKey === 'saber' ? 'Sabel' : 'Hender';
+      const label = weaponKey === 'saber' ? 'Sabel' : (weaponKey === 'heavynes' ? 'Heavynes' : 'Hender');
 
       if (m.level >= MASTERY_MAX) {
         updateMasteryUI();
@@ -5077,6 +5131,7 @@
       weaponState.equippedSlot = slotNum;
       slot1El.classList.toggle('active', slotNum === 1);
       slot2El.classList.toggle('active', slotNum === 2);
+      slot3El.classList.toggle('active', slotNum === 3);
       saberMesh.visible = (slotNum === 2);
       if (slotNum === 2) {
         punchState.left.active = false;
@@ -5636,7 +5691,8 @@
             coreGlowMat.emissiveIntensity = 0.0;
             if (terminatorEyeGlow) terminatorEyeGlow.intensity = 0.0;
             const questDone = checkQuestCompletion(activeTerm ? activeTerm.id : 'starter');
-            awardMasteryXp('hands', activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
+            const mKey = isHeavyM1 ? 'heavynes' : 'hands';
+            awardMasteryXp(mKey, activeTerm ? activeTerm.masteryXp : MASTERY_KILL_XP, questDone);
           }
         }
       }
@@ -5918,10 +5974,24 @@
         windProjState.readyFlashTimer = Math.max(0, windProjState.readyFlashTimer - dt);
       }
 
-      const isHands = (weaponState.equippedSlot === 1);
-      const qCd = isHands ? dashState.cooldown : saberRushState.cooldown;
-      const qMaxCd = isHands ? dashState.maxCooldown : saberRushState.maxCooldown;
-      const qFlash = isHands ? dashState.readyFlashTimer : saberRushState.readyFlashTimer;
+      if (heavyState.m1Cooldown > 0) {
+        heavyState.m1Cooldown = Math.max(0, heavyState.m1Cooldown - dt);
+      }
+      const wasHeavyQCd = heavyRipState.cooldown > 0;
+      if (heavyRipState.cooldown > 0) {
+        heavyRipState.cooldown = Math.max(0, heavyRipState.cooldown - dt);
+        if (heavyRipState.cooldown === 0 && wasHeavyQCd) {
+          heavyRipState.readyFlashTimer = 0.45;
+        }
+      }
+      if (heavyRipState.readyFlashTimer > 0) {
+        heavyRipState.readyFlashTimer = Math.max(0, heavyRipState.readyFlashTimer - dt);
+      }
+
+      const slot = weaponState.equippedSlot;
+      const qCd = slot === 1 ? dashState.cooldown : (slot === 2 ? saberRushState.cooldown : heavyRipState.cooldown);
+      const qMaxCd = slot === 1 ? dashState.maxCooldown : (slot === 2 ? saberRushState.maxCooldown : heavyRipState.maxCooldown);
+      const qFlash = slot === 1 ? dashState.readyFlashTimer : (slot === 2 ? saberRushState.readyFlashTimer : heavyRipState.readyFlashTimer);
 
       const onCd = qCd > 0;
       bfSkillQ.classList.toggle('on-cd', onCd);
@@ -5935,6 +6005,153 @@
           : qCd.toFixed(1);
       } else {
         bfQCdFill.style.height = '0%';
+      }
+    }
+
+    // --- KREFTER (Slot 3): HEAVYNES (M1 = 10 DMG / 2s CD; blokk = hender 10 DMG + alle detaljer 1 DMG; Q = Riv av 20 detaljer og kast dem!) ---
+    const heavyState = {
+      m1Cooldown: 0,
+      m1MaxCooldown: 2.0
+    };
+
+    const heavyRipState = {
+      cooldown: 0,
+      maxCooldown: 12.0,
+      readyFlashTimer: 0
+    };
+
+    const heavyThrownParts = [];
+
+    function triggerHeavyRipAndThrow() {
+      if (weaponState.equippedSlot !== 3) return;
+      if (chokeGrab.active || heavyRipState.cooldown > 0 || !activeTerm) return;
+
+      const distToTerm = Math.hypot(player.pos.x - ragdoll.basePos.x, player.pos.z - ragdoll.basePos.z);
+      const distToChest = player.pos.distanceTo(ragdoll.nodes.chest.pos);
+      if (Math.min(distToTerm, distToChest) > 36.0) {
+        showToast('Kom nærmere Terminatoren for å rive av deler!', 2.0);
+        return;
+      }
+
+      // Finn opptil 20 tilfeldige uknuste detaljer (utenom energikjernen)
+      const candidates = destructibleParts.filter(p => !p.broken && p.zone !== 'core');
+      if (candidates.length === 0) return;
+
+      for (let i = candidates.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = candidates[i];
+        candidates[i] = candidates[j];
+        candidates[j] = tmp;
+      }
+
+      const ripCount = Math.min(20, candidates.length);
+      heavyRipState.cooldown = heavyRipState.maxCooldown;
+
+      const ripPos = new THREE.Vector3();
+      const ripQuat = new THREE.Quaternion();
+      const ripScale = new THREE.Vector3();
+
+      for (let i = 0; i < ripCount; i++) {
+        const p = candidates[i];
+        p.hp = 0;
+        p.broken = true;
+        p.obj.updateWorldMatrix(true, false);
+        p.obj.matrixWorld.decompose(ripPos, ripQuat, ripScale);
+        p.obj.visible = false;
+
+        const projMesh = p.obj.clone(true);
+        projMesh.visible = true;
+        projMesh.position.copy(ripPos);
+        projMesh.quaternion.copy(ripQuat);
+        projMesh.scale.copy(ripScale);
+        scene.add(projMesh);
+
+        // Svev raskt opp/bak mot spilleren i et lite øyeblikk før den kastes rett på Terminatoren!
+        const ang = (i / ripCount) * Math.PI * 2;
+        const hoverOffset = new THREE.Vector3(Math.cos(ang) * 1.4, 1.4 + (i % 4) * 0.35, Math.sin(ang) * 1.4);
+        heavyThrownParts.push({
+          mesh: projMesh,
+          delay: 0.14 + (i % 5) * 0.04,
+          phase: 'pull',
+          targetPull: camera.position.clone().add(hoverOffset),
+          speed: 34.0,
+          life: 2.8,
+          angVel: new THREE.Vector3((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16)
+        });
+      }
+
+      detachDisconnectedParts(new THREE.Vector3(0, 1, 0));
+      playMetalBreakSound();
+      playRubberGrabSound();
+      if (terminatorEyeGlow) {
+        terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
+      }
+      ragdoll.state = 'ragdoll';
+      ragdoll.ragdollTimer = 0;
+      terminatorAI.aggro = true;
+      terminatorAI.attackType = null;
+      punchState.camKick = 0.11;
+    }
+
+    function updateHeavyThrownParts(dt) {
+      if (heavyThrownParts.length === 0) return;
+      const targetPos = ragdoll ? ragdoll.nodes.chest.pos : new THREE.Vector3();
+      const tmpDir = new THREE.Vector3();
+      let anyBroke = false;
+
+      for (let i = heavyThrownParts.length - 1; i >= 0; i--) {
+        const tp = heavyThrownParts[i];
+        tp.life -= dt;
+        if (tp.life <= 0) {
+          scene.remove(tp.mesh);
+          heavyThrownParts.splice(i, 1);
+          continue;
+        }
+
+        tp.mesh.rotation.x += tp.angVel.x * dt;
+        tp.mesh.rotation.y += tp.angVel.y * dt;
+        tp.mesh.rotation.z += tp.angVel.z * dt;
+
+        if (tp.phase === 'pull') {
+          tp.delay -= dt;
+          tp.mesh.position.lerp(tp.targetPull, Math.min(1, dt * 14));
+          if (tp.delay <= 0) tp.phase = 'throw';
+        } else {
+          tmpDir.subVectors(targetPos, tp.mesh.position);
+          const dist = tmpDir.length();
+          if (dist <= 1.75) {
+            // Treff på Terminatoren -> 1 DMG på en tilfeldig uknust detalj!
+            tmpDir.normalize();
+            const alive = destructibleParts.filter(p => !p.broken && p.zone !== 'core');
+            if (alive.length > 0) {
+              const hitP = alive[Math.floor(Math.random() * alive.length)];
+              hitP.hp -= 1;
+              if (hitP.hp <= 0) {
+                hitP.broken = true;
+                hitP.obj.visible = false;
+                spawnDebris(hitP.obj, tmpDir);
+                anyBroke = true;
+              }
+            }
+            spawnSparks(tp.mesh.position, tmpDir, 3);
+            playMetalHitSound();
+            ragdoll.state = 'ragdoll';
+            ragdoll.ragdollTimer = 0;
+            scene.remove(tp.mesh);
+            heavyThrownParts.splice(i, 1);
+          } else {
+            tmpDir.divideScalar(dist);
+            tp.mesh.position.addScaledVector(tmpDir, tp.speed * dt);
+          }
+        }
+      }
+
+      if (anyBroke) {
+        detachDisconnectedParts(new THREE.Vector3(0, 1, 0));
+        playMetalBreakSound();
+        if (terminatorEyeGlow) {
+          terminatorEyeGlow.intensity = (!terminatorPoweredOff && countRemaining('eye') > 0) ? 0.35 : 0.0;
+        }
       }
     }
 
@@ -6385,7 +6602,8 @@
           hp: playerHealth.hp,
           mastery: {
             hands: { level: masteryState.hands.level, xp: masteryState.hands.xp },
-            saber: { level: masteryState.saber.level, xp: masteryState.saber.xp }
+            saber: { level: masteryState.saber.level, xp: masteryState.saber.xp },
+            heavynes: { level: masteryState.heavynes.level, xp: masteryState.heavynes.xp }
           },
           reachedJungle: compassState.reachedJungle
         };
@@ -6420,7 +6638,7 @@
         }
 
         if (data.mastery) {
-          for (const k of ['hands', 'saber']) {
+          for (const k of ['hands', 'saber', 'heavynes']) {
             if (data.mastery[k]) {
               if (typeof data.mastery[k].level === 'number') {
                 masteryState[k].level = Math.max(0, Math.min(MASTERY_MAX, Math.floor(data.mastery[k].level)));
@@ -6436,7 +6654,7 @@
           compassState.reachedJungle = data.reachedJungle;
         }
 
-        const slot = (data.equippedSlot === 2 && weaponState.owned[2]) ? 2 : 1;
+        const slot = (data.equippedSlot === 2 && weaponState.owned[2]) ? 2 : (data.equippedSlot === 3 ? 3 : 1);
         equipWeaponSlot(slot);
         updateMasteryUI();
         updateLevelUI();
@@ -6475,10 +6693,15 @@
       questDialogEl.style.display = 'none';
       swordDialogEl.style.display = 'none';
 
-      weaponState.owned = { 1: true, 2: false };
+      weaponState.owned = { 1: true, 2: false, 3: true };
       slot2El.classList.add('locked');
       masteryState.hands = { level: 0, xp: 0 };
       masteryState.saber = { level: 0, xp: 0 };
+      masteryState.heavynes = { level: 0, xp: 0 };
+      heavyState.m1Cooldown = 0;
+      heavyRipState.cooldown = 0;
+      for (const tp of heavyThrownParts) scene.remove(tp.mesh);
+      heavyThrownParts.length = 0;
       equipWeaponSlot(1);
       updateMasteryUI();
 
@@ -6655,6 +6878,7 @@
       }
       if (e.code === 'KeyQ' && isLocked) {
         if (weaponState.equippedSlot === 2) triggerSaberSlashRush();
+        else if (weaponState.equippedSlot === 3) triggerHeavyRipAndThrow();
         else triggerDashSmash();
       }
       if (e.code === 'KeyE' && isLocked) {
@@ -6877,7 +7101,7 @@
         punchState.leftShow = 0;
         leftArmPivot.visible = false;
 
-        if (punchState.isMouseDown) {
+        if (punchState.isMouseDown && weaponState.equippedSlot !== 3) {
           punchState.comboTimer -= dt;
           if (punchState.comboTimer <= 0) {
             startHandPunch('right');
@@ -6886,8 +7110,8 @@
         }
       } else {
         // Når du IKKE bruker gripet:
-        // Hold inne M1 for å spamme høyre -> venstre -> høyre -> venstre!
-        if (punchState.isMouseDown) {
+        // Hold inne M1 for å spamme høyre -> venstre -> høyre -> venstre (unntatt Heavynes som har 2s cooldown)!
+        if (punchState.isMouseDown && weaponState.equippedSlot !== 3) {
           punchState.comboTimer -= dt;
           if (punchState.comboTimer <= 0) {
             startHandPunch(punchState.nextHand);
@@ -7200,6 +7424,7 @@
         }
         updateChestSlam(dt);
         updateWindProjectile(dt);
+        updateHeavyThrownParts(dt);
         updateDebrisAndSparks(dt);
         updateShockwaves(dt);
         updateComboTimer(dt);
