@@ -4092,10 +4092,9 @@
       }
 
       if (ragdoll.state === 'ragdoll') {
-        // Mens du holder ham med M2 kan han IKKE reise seg opp og tar IKKE fallskade!
+        // Mens du holder ham med M2 kan han IKKE reise seg opp og tar IKKE risteskade mot bakken!
         if (grabState.active) {
           ragdoll.ragdollTimer = 0;
-          ragdoll.noFallDamage = true;
         }
 
         // Beregn målposisjonen til venstre gummi-hånd ut fra hvor kameraet peker
@@ -4205,9 +4204,7 @@
             const node = n[name];
             const r = node.radius;
             const gY = Math.max(0, getGroundY(node.pos.x, node.pos.z, node.pos.y));
-            if (grabState.active) {
-              node.airPeakY = node.pos.y;
-            } else if (node.pos.y > node.airPeakY) {
+            if (node.pos.y > node.airPeakY) {
               node.airPeakY = node.pos.y;
             }
             if (node.pos.y <= gY + r + 0.08) {
@@ -4215,7 +4212,7 @@
             }
             if (node.pos.y < gY + r) {
               const fallDist = node.airPeakY - (gY + r);
-              if (fallDist >= 1.0 && !grabState.active && !ragdoll.noFallDamage && !slamState.active && !windProjState.carryingTerminator) {
+              if (fallDist >= 1.0 && !grabState.active && !slamState.active && !windProjState.carryingTerminator) {
                 const fallDmg = Math.round(fallDist * 2);
                 const zones = NODE_TO_ZONES[name] || ['torso'];
                 let hitPart = destructibleParts.find(
@@ -4270,7 +4267,6 @@
           }
           if (landed) {
             ragdoll.ragdollTimer += dt;
-            ragdoll.noFallDamage = false;
           } else {
             ragdoll.ragdollTimer = 0;
           }
