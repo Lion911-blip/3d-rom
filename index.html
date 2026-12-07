@@ -3562,36 +3562,37 @@
         addMesh(parent, new THREE.BoxGeometry(w, h, d), jungleGravelMat, x, y, z, -0.1, 0.15, 0.05, 'torso', 15);
       }
 
-      // 2) TRE-ARMOR (100 HP hver!) som beskytter brystet, hender/underarmer og føtter/legger
+      // 2) TRE-ARMOR som slanke, tilpassede detaljer (100 HP hver, 100 kombo knuser alle momentalt!)
       const makeWoodPlate = (parent, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => {
         const grp = new THREE.Group();
         grp.position.set(x, y, z);
         grp.rotation.set(rx, ry, rz);
         const main = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), woodArmorMat);
         grp.add(main);
-        const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.025, Math.min(0.06, h * 0.25), d + 0.025), woodTrimMat);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.015, Math.min(0.04, h * 0.25), d + 0.015), woodTrimMat);
         grp.add(band);
         parent.add(grp);
         registerDetail(grp, 'woodArmor', 100);
         return grp;
       };
 
-      // Bryst-trearmor (foran, bak og sider)
-      makeWoodPlate(meshes.torso, 0.88, 0.62, 0.16, 0, -0.02, 0.36);
-      makeWoodPlate(meshes.torso, 0.86, 0.56, 0.14, 0, 0.02, -0.34);
-      makeWoodPlate(meshes.torso, 0.16, 0.52, 0.54, -0.46, -0.02, 0);
-      makeWoodPlate(meshes.torso, 0.16, 0.52, 0.54,  0.46, -0.02, 0);
+      // Slanke tre-spiler / brystplater (med åpninger så metalldetaljer også kan treffes!)
+      for (const side of [-1, 1]) {
+        makeWoodPlate(meshes.torso, 0.24, 0.34, 0.06, side * 0.28, 0.10, 0.34, -0.10, side * 0.14, 0);
+        makeWoodPlate(meshes.torso, 0.22, 0.10, 0.06, side * 0.30, -0.22, 0.30, 0, side * 0.12, 0);
+      }
+      makeWoodPlate(meshes.torso, 0.62, 0.14, 0.07, 0, 0.12, -0.34);
 
-      // Hender / underarmer trearmor
+      // Slanke tre-beskyttere på underarm og håndbak
       for (const [fGroup, side] of [[meshes.forearmL, -1], [meshes.forearmR, 1]]) {
-        makeWoodPlate(fGroup, 0.24, forearmLen * 0.72, 0.24, side * 0.01, forearmLen * 0.48, 0);
-        makeWoodPlate(fGroup, 0.20, 0.26, 0.28, 0, -0.14, 0.02);
+        makeWoodPlate(fGroup, 0.08, forearmLen * 0.64, 0.14, side * 0.10, forearmLen * 0.50, 0);
+        makeWoodPlate(fGroup, 0.06, 0.16, 0.18, side * 0.07, -0.13, 0.01);
       }
 
-      // Føtter / legger trearmor
+      // Slanke tre-skinner på legg og fot
       for (const sGroup of [meshes.shinL, meshes.shinR]) {
-        makeWoodPlate(sGroup, 0.28, shinLen * 0.68, 0.28, 0, shinLen * 0.48, 0.02);
-        makeWoodPlate(sGroup, 0.40, 0.18, 0.64, 0, -0.14, 0.08);
+        makeWoodPlate(sGroup, 0.15, shinLen * 0.62, 0.07, 0, shinLen * 0.50, 0.16);
+        makeWoodPlate(sGroup, 0.24, 0.06, 0.32, 0, -0.09, 0.12);
       }
     }
 
@@ -4716,12 +4717,7 @@
       playMetalHitSound();
 
       for (const item of hitParts) {
-        let p = item.part;
-        // Hvis energikjernen er beskyttet av bryst-trearmor på Jungel-Terminatoren, ta skaden på trearmoren først!
-        if (p.zone === 'core' && activeTerm && activeTerm.isJungle) {
-          const chestWood = destructibleParts.find(wp => !wp.broken && wp.zone === 'woodArmor' && wp.obj.parent === ragdoll.meshes.torso);
-          if (chestWood) p = chestWood;
-        }
+        const p = item.part;
         p.hp -= SABER_DMG;
         if (p.hp <= 0) {
           p.broken = true;
@@ -4998,11 +4994,6 @@
 
       let anyBroke = false;
       if (targetPart) {
-        // Hvis energikjernen er beskyttet av bryst-trearmor på Jungel-Terminatoren, ta skaden på trearmoren først!
-        if (targetPart.zone === 'core' && activeTerm && activeTerm.isJungle) {
-          const chestWood = destructibleParts.find(wp => !wp.broken && wp.zone === 'woodArmor' && wp.obj.parent === ragdoll.meshes.torso);
-          if (chestWood) targetPart = chestWood;
-        }
         targetPart.hp -= punchDamage;
         if (targetPart.hp <= 0) {
           targetPart.broken = true;
