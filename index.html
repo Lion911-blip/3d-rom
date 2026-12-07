@@ -981,12 +981,12 @@
           <span>Mas. 20</span>
         </div>
       </div>
-      <div class="bf-skill" id="bf-skill-r" style="display:none;">
-        <div class="bf-key">R</div>
-        <div class="bf-name" id="bf-r-name">Head Smash</div>
-        <div class="bf-sub" id="bf-r-sub">Riv av hode • Permanent</div>
-        <div class="bf-cd-fill" id="bf-r-cd-fill"></div>
-        <div class="bf-cd-text" id="bf-r-cd-text">16.0</div>
+      <div class="bf-skill" id="bf-skill-z" style="display:none;">
+        <div class="bf-key">Z</div>
+        <div class="bf-name" id="bf-z-name">Head Smash</div>
+        <div class="bf-sub" id="bf-z-sub">Riv av hode • Permanent</div>
+        <div class="bf-cd-fill" id="bf-z-cd-fill"></div>
+        <div class="bf-cd-text" id="bf-z-cd-text">16.0</div>
       </div>
     </div>
   </div>
@@ -5238,9 +5238,9 @@
     const bfESubEl = document.getElementById('bf-e-sub');
     const bfECdFill = document.getElementById('bf-e-cd-fill');
     const bfECdText = document.getElementById('bf-e-cd-text');
-    const bfSkillR = document.getElementById('bf-skill-r');
-    const bfRCdFill = document.getElementById('bf-r-cd-fill');
-    const bfRCdText = document.getElementById('bf-r-cd-text');
+    const bfSkillZ = document.getElementById('bf-skill-z');
+    const bfZCdFill = document.getElementById('bf-z-cd-fill');
+    const bfZCdText = document.getElementById('bf-z-cd-text');
 
     // --- Blox Fruits-stil Mastery-system (25 XP per Terminator-kill, 50 XP for Mas. 1, +15 XP per neste nivå, maks 600!) ---
     const MASTERY_MAX = 600;
@@ -5282,7 +5282,7 @@
       bfSkillBar.style.display = 'flex';
       if (slot === 1) {
         bfSkillE.style.display = 'flex';
-        bfSkillR.style.display = 'none';
+        bfSkillZ.style.display = 'none';
         bfQNameEl.textContent = 'Dash Smash';
         bfQSubEl.textContent = '10m • 10x10 DMG';
         bfENameEl.textContent = 'Chest Slam';
@@ -5290,7 +5290,7 @@
         bfSkillE.classList.toggle('locked', masteryState.hands.level < CHEST_SLAM_UNLOCK_MASTERY);
       } else if (slot === 2) {
         bfSkillE.style.display = 'flex';
-        bfSkillR.style.display = 'none';
+        bfSkillZ.style.display = 'none';
         bfQNameEl.textContent = 'Slash Rush';
         bfQSubEl.textContent = '20m • 20x2 DMG • 2s Av';
         bfENameEl.textContent = 'Wind Slash';
@@ -5298,7 +5298,7 @@
         bfSkillE.classList.toggle('locked', masteryState.saber.level < WIND_SLASH_UNLOCK_MASTERY);
       } else {
         bfSkillE.style.display = 'flex';
-        bfSkillR.style.display = 'flex';
+        bfSkillZ.style.display = 'flex';
         bfQNameEl.textContent = 'Rip & Throw';
         bfQSubEl.textContent = '20 deler • 1 DMG/treff';
         bfENameEl.textContent = 'Ground Crush';
@@ -6290,7 +6290,7 @@
         }
       }
       if (!inRange) {
-        showToast('Kom nærmere Terminatoren for Head Smash (R)!', 2.0);
+        showToast('Kom nærmere Terminatoren for Head Smash (Z)!', 2.0);
         return;
       }
 
@@ -6387,19 +6387,19 @@
         heavyHeadSmashState.readyFlashTimer = Math.max(0, heavyHeadSmashState.readyFlashTimer - dt);
       }
 
-      const showR = (weaponState.equippedSlot === 3);
-      bfSkillR.style.display = showR ? 'flex' : 'none';
-      if (showR) {
+      const showZ = (weaponState.equippedSlot === 3);
+      bfSkillZ.style.display = showZ ? 'flex' : 'none';
+      if (showZ) {
         const onCd = heavyHeadSmashState.cooldown > 0;
-        bfSkillR.classList.toggle('on-cd', onCd);
-        bfSkillR.classList.toggle('ready-flash', !onCd && heavyHeadSmashState.readyFlashTimer > 0);
+        bfSkillZ.classList.toggle('on-cd', onCd);
+        bfSkillZ.classList.toggle('ready-flash', !onCd && heavyHeadSmashState.readyFlashTimer > 0);
         if (onCd) {
-          bfRCdFill.style.height = ((heavyHeadSmashState.cooldown / heavyHeadSmashState.maxCooldown) * 100).toFixed(1) + '%';
-          bfRCdText.textContent = heavyHeadSmashState.cooldown >= 10
+          bfZCdFill.style.height = ((heavyHeadSmashState.cooldown / heavyHeadSmashState.maxCooldown) * 100).toFixed(1) + '%';
+          bfZCdText.textContent = heavyHeadSmashState.cooldown >= 10
             ? Math.ceil(heavyHeadSmashState.cooldown).toString()
             : heavyHeadSmashState.cooldown.toFixed(1);
         } else {
-          bfRCdFill.style.height = '0%';
+          bfZCdFill.style.height = '0%';
         }
       }
 
@@ -7656,16 +7656,12 @@
           equipWeaponSlot(num);
         }
       }
-      if (e.code === 'KeyR' && isLocked) {
+      if (e.code === 'KeyZ' && isLocked) {
         if (weaponState.equippedSlot === 3) {
           triggerHeavyHeadSmash();
-        } else {
-          resetTerminator(starterTerm);
-          resetTerminator(jungleTerm);
-          setActiveTerminator(starterTerm);
         }
       }
-      if (e.code === 'KeyT' && isLocked) {
+      if (e.code === 'KeyR' && isLocked) {
         resetTerminator(starterTerm);
         resetTerminator(jungleTerm);
         setActiveTerminator(starterTerm);
